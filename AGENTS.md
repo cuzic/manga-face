@@ -9,13 +9,13 @@
 | 担当 | 仕事 |
 | --- | --- |
 | Claude(Opus) | ADR の設計と試し(spike)、owner への質問の整理、タスク仕様を書く、PR の敵対的レビュー、マージ |
-| 実装者(Claude Sonnet のサブエージェント) | 実装してよい状態の ADR に沿った実装、レビュー指摘の修正、main の取り込みと衝突解消、テストの追加 |
+| 実装者(Muse Code。`muse exec` で headless に走らせる) | 実装してよい状態の ADR に沿った実装、レビュー指摘の修正、main の取り込みと衝突解消、テストの追加 |
 | owner | 見た目の好み(目標の方向、確認点での承認)、権利の判断、ライセンス。**見た目の良し悪しは owner が決める。機械の検査は「壊れていない」まで** |
 | CI | typecheck・lint・テスト(Node 22 と 24)・golden の再生成の一致 |
 
 - 仕事は「タスク仕様」(目的・根拠・スコープ・触ってよいファイル・受け入れ条件)で渡す。
   新しい作業は `[impl] …` の Issue、既存 PR への修正や main の取り込みはその PR の `## [impl] タスク仕様` コメント。
-  渡し方は `.claude/skills/impl-task`(Agent ツールで `model: sonnet` のサブエージェントを起こす)。
+  渡し方は `.claude/skills/impl-task`(Claude が作業用の clone を用意し、その中で `muse exec` をサンドボックスつきで走らせる)。
 - レビュー指摘の根拠は、PR ブランチにコミットされた `docs/reviews/prNN-roundK.md`(ADR は `docs/adr/NNNN-opus-review-roundK.md`)。
 - **仕様に無い判断が要るときは、実装で決めない。** PR 本文の「Open questions」に書いて、そこで止める。
 - **owner の確認点(ADR 0001 D7)の前に、次の単位へ進まない。** 特に U3 は、U2 の舞台の大きさのギャラリーを owner が承認してから。
@@ -80,7 +80,7 @@ pnpm golden                                 # goldens/*.svg が再生成と 1 �
   `git pull --no-rebase origin <branch>`(ブランチ名を必ず書く)。最初の push は `git push -u origin <branch>`。
 - コミットメッセージは日本語または英語で `feat(area): …` / `fix(area): …`。ADR の段階があれば `(ADR 0001 U1)` のように書く。
   レビュー指摘を直すコミットには指摘 ID(`M1` `m2` など)を書く。
-- コミット末尾に、使っているツールの `Co-Authored-By:` トレーラーを付ける。
+- コミット末尾に、使っているツールのトレーラーを付ける(Claude は `Co-Authored-By:`、Muse Code は `Assisted-By: Muse Code <版>`)。
 - **実装者は PR を作って更新するが、マージしない。** マージは Claude が `.claude/skills/merge-pr` の手順で行う(owner でもよい)。
 - PR 本文: 何を・なぜ(ADR と節)、テスト、当てた変異、指摘 → 修正の表(修正のとき)、Open questions。
 - `main` には ruleset(force-push と削除の禁止、PR 必須、CI の必須)が掛かっている。直接 push しない。
