@@ -9,18 +9,18 @@ import type {TaperReport} from './taper.ts';
 export const faceSvg = (head: Base['head']): string =>
   `<path d="${dOf(faceSegs(head))}" fill="${LINE_PAPER}" stroke="${LINE_INK}" stroke-width="${OUTLINE_W}" stroke-linejoin="round"/>`;
 
-/** The ears outside the outline, each with one short inner arc on the visible outer half (a taper, measured for D6). */
+/** The ears outside the outline, each with one short inner arc centred on the visible strip (a taper, measured for D6). */
 export function earsSvg(head: Base['head']): {svg: string; tapers: TaperReport[]} {
   const parts: string[] = [];
   const tapers: TaperReport[] = [];
   for (const s of [-1, 1] as const) {
     const ex = CX + s * head.cheek;
     const inner = taper(
-      [['M', [ex + s * 4, CY + 4]], ['Q', [ex + s * 8, CY + 14], [ex + s * 4, CY + 24]]],
-      {max: 3.2, tip: 1, rampIn: 0.2, rampOut: 0.2},
+      [['M', [ex + s * 5.6, CY + 6]], ['Q', [ex + s * 7.2, CY + 14], [ex + s * 5.6, CY + 22]]],
+      {max: 3, tip: 1, rampIn: 0.2, rampOut: 0.2},
     );
     tapers.push({part: s === -1 ? 'ear-inner-left' : 'ear-inner-right', widths: inner.widths});
-    parts.push(`<ellipse cx="${ex}" cy="${CY + 14}" rx="9" ry="15" fill="${LINE_PAPER}" stroke="${LINE_INK}" stroke-width="${EAR_W}"/>`);
+    parts.push(`<ellipse cx="${ex}" cy="${CY + 14}" rx="11" ry="16" fill="${LINE_PAPER}" stroke="${LINE_INK}" stroke-width="${EAR_W}"/>`);
     parts.push(`<path d="${inner.d}" fill="${LINE_INK}"/>`);
   }
   return {svg: parts.join(''), tapers};
