@@ -9,14 +9,14 @@ import type {TaperReport} from './taper.ts';
 export const faceSvg = (head: Base['head']): string =>
   `<path d="${dOf(faceSegs(head))}" fill="${LINE_PAPER}" stroke="${LINE_INK}" stroke-width="${OUTLINE_W}" stroke-linejoin="round"/>`;
 
-/** The ears outside the outline, each with one short inner arc (a taper, measured for D6). */
+/** The ears outside the outline, each with one short inner arc on the visible outer half (a taper, measured for D6). */
 export function earsSvg(head: Base['head']): {svg: string; tapers: TaperReport[]} {
   const parts: string[] = [];
   const tapers: TaperReport[] = [];
   for (const s of [-1, 1] as const) {
     const ex = CX + s * head.cheek;
     const inner = taper(
-      [['M', [ex - s * 3, CY + 7]], ['Q', [ex - s * 5.5, CY + 14], [ex - s * 3, CY + 21]]],
+      [['M', [ex + s * 4, CY + 4]], ['Q', [ex + s * 8, CY + 14], [ex + s * 4, CY + 24]]],
       {max: 3.2, tip: 1, rampIn: 0.2, rampOut: 0.2},
     );
     tapers.push({part: s === -1 ? 'ear-inner-left' : 'ear-inner-right', widths: inner.widths});
