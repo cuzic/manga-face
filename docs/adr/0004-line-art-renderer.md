@@ -109,8 +109,8 @@ ADR 0001 D6 の「参考画像に合わせた形を、そのまま出荷物に�
 | L4 | ほかの髪型(長い髪、巻き髪、結び髪など)を 1 種ずつ足す | L2 と同じ格子の検査を、その型で | 1 種ごと |
 
 - ADR 0001 の U3 の確認点 2(色付きの髪)は行わない。追加の表情の線画は L3 で作る(切り替えで公開の機能を落とさない)。U4 のうち残り(追加の表情の見直しと、台本から名指しする拡張の準備)・U5(乱数)・U6(ギャラリーと CLI)は、切り替えのあとで線画に合わせて再開する。Issue #4・#5・#6 の仕様は、そのとき書き直す。
-- 各段は Sonnet の実装者に `impl-task` で渡し、Opus がレビューする(AGENTS.md)。クリーンルームの照合(D2)は、L1・L2・L3・L4 と切り替えのレビューで行う。
-- `PROVENANCE.md` の線画の部品の行: 「Written by」は「coding assistant (Claude Sonnet) from the verbal geometry spec in ADR 0004 D2/D3」、参考の列は「verbal spec distilled by Claude from a private prototype fitted to reference images (ADR 0004 background); no coordinates copied; clean-room check YYYY-MM-DD」とし、照合の日を書く。
+- 各段は実装者(Muse Code。2026-11-30 に Claude Sonnet から替えた。AGENTS.md)に `impl-task` で渡し、Opus がレビューする(AGENTS.md)。クリーンルームの照合(D2)は、L1・L2・L3・L4 と切り替えのレビューで行う。
+- `PROVENANCE.md` の線画の部品の行: 「Written by」は「coding assistant (Muse Code) from the verbal geometry spec in ADR 0004 D2/D3」、参考の列は「verbal spec distilled by Claude from a private prototype fitted to reference images (ADR 0004 background); no coordinates copied; clean-room check YYYY-MM-DD」とし、照合の日を書く。
 
 ### D6. 検査を線画に合わせる(ADR 0001 D7 の改訂)
 

@@ -1,10 +1,10 @@
 ---
 name: impl-task
-description: manga-face の実装・レビュー指摘の修正・main の取り込みを Sonnet のサブエージェントに渡す。タスク仕様(Issue か PR コメント)を書き、Agent ツール(model sonnet)で走らせ、報告を読む。「実装して」「直させて」「任せて」と言われたとき、実装してよい状態の ADR の段階(U1 など)に着手するとき、レビュー指摘の修正を渡すときに使う。
+description: manga-face の実装・レビュー指摘の修正・main の取り込みを実装者の Muse Code に渡す。タスク仕様(Issue か PR コメント)を書き、作業用の clone で `muse exec` をサンドボックスつきで走らせ、報告を読む。「実装して」「直させて」「任せて」と言われたとき、実装してよい状態の ADR の段階(U1 など)に着手するとき、レビュー指摘の修正を渡すときに使う。
 argument-hint: "[ADR の段階 | PR 番号]"
 ---
 
-# Sonnet のサブエージェントに実装を渡す(manga-face)
+# 実装者(Muse Code)に実装を渡す(manga-face)
 
 実装者は AGENTS.md と `.agents/skills/implement-task` を読むが、この会話の文脈は知らない。
 **仕様だけで作業が閉じるように書く。** 判断が要る点は先に決めて書くか、「決めずに Open questions に書いて止める」と書く。
@@ -49,20 +49,40 @@ PR 本文に、ADR のどの決定を実装したか、テスト、変異、Open
 
 ## 2. 走らせる
 
-Agent ツールで、`model: "sonnet"`、`subagent_type: "general-purpose"` のサブエージェントを**バックグラウンドで**起こす。プロンプトは次の形(本体の推測や会話の文脈は足さない):
+実装者は Muse Code(`muse exec`、headless)。Claude が作業用の clone を用意してから、その中で走らせる。
+
+```sh
+W=<scratchpad>/impl-<label>          # <label> は作業ごとに変える
+git clone --reference <共有の checkout>/.git https://github.com/cuzic/manga-face "$W/repo"
+cd "$W/repo"
+git switch -c <branch> origin/<base>   # 既存 PR なら gh pr checkout NN
+pnpm install --frozen-lockfile         # サンドボックスの中では pnpm がストアに書けないので、先に入れておく
+```
+
+プロンプトを `$W/prompt.md` に書き(本体の推測や会話の文脈は足さない)、Bash の `run_in_background: true` で走らせる:
+
+```sh
+cd "$W/repo" && env npm_config_manage_package_manager_versions=false npm_config_store_dir="$W/pnpm-store" \
+  muse exec --workspace "$W" --disable-approval --sandbox-network enabled \
+  --prompt-file "$W/prompt.md" > "$W/muse.log" 2>&1
+```
+
+- `--workspace` は clone の 1 つ上(`$W`)。書き込みはその中に閉じる。`--yolo`(サンドボックスなし)は使わない。
+- `npm_config_manage_package_manager_versions=false` がないと、`pnpm <script>` がストアのロックで止まる。
+
+`prompt.md` の形:
 
 ```text
 manga-face(https://github.com/cuzic/manga-face)の実装者として、Issue #NN(または PR #NN の最新の「## [impl] タスク仕様」コメント)をやって。
-1. 作業用の clone をスクラッチ領域に作る:
-   git clone --reference <共有の checkout>/.git https://github.com/cuzic/manga-face <scratchpad>/impl-<label>
-   新しいブランチは base から `git switch -c <branch> origin/<base>`、既存 PR は `gh pr checkout NN`。
-   共有の checkout や他の worktree・clone は触らない。
-2. その clone の中で AGENTS.md と .agents/skills/implement-task/SKILL.md を読み、その手順で進める。
-3. 最後の応答は implement-task の手順 5 の形(status・summary・branch・head_sha・pr_url・checks・mutations・open_questions)。
+- 作業用の clone は <W>/repo で、ブランチ <branch> に切り替え済み、依存も入れてある。ここだけで作業する。共有の checkout や他の worktree・clone は触らない。
+- clone の中の AGENTS.md と .agents/skills/implement-task/SKILL.md を読み、その手順で進める。
+- pnpm の install は済んでいる。`pnpm install` は走らせない(サンドボックスでは失敗する)。
+- <線画の段なら> ~/.local/share/manga-face/ の下と、非公開の参考リポジトリ(manga-face-refs)は開かない(ADR 0004 D2 のクリーンルーム)。PR 本文に、開いていないことを書く。
+- 最後の応答は implement-task の手順 5 の形の JSON(status・summary・branch・head_sha・pr_url・checks・mutations・open_questions)。
 ```
 
-- `<label>` は作業ごとに変える。同じブランチに 2 つ走らせない。同時に走らせるのは 2 つまで。
-- 走っている間は待つ(終われば通知が来る)。ポーリングしない。
+- 同じブランチに 2 つ走らせない。同時に走らせるのは 2 つまで。
+- 走っている間は待つ(終われば通知が来る)。ポーリングしない。報告は `$W/muse.log` の最後の JSON。
 - 終わった clone は、push 済みを確かめてから消してよい。
 
 ## 3. 報告を読む

@@ -34,7 +34,7 @@ AGENTS.md の規則(完了の定義・コードの約束・Git の約束)が前�
 ## 4. コミットと PR
 
 - 小さなコミットに分ける。メッセージは日本語、`feat(area): …(ADR NNNN U1)`。指摘を直すコミットには指摘 ID。
-  末尾に、使っているモデルの `Co-Authored-By:`(例: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`)。
+  末尾に、使っているツールのトレーラー(Muse Code なら `Assisted-By: Muse Code <版>`、例: `Assisted-By: Muse Code 1.4.25`)。
 - push: 新しいブランチは `git push -u origin <branch>`、既存は `git push origin <branch>`。force-push しない。
 - PR: 新しければ `gh pr create --base <仕様のブランチの元。積み上げなら下のブランチ、ほかは main> --title … --body-file …`、既存なら本文を `gh pr edit` で更新。
   本文: 目的と ADR の節、変更の要点、テスト、変異(変えた所 → 落ちたテスト)、golden、指摘 → 修正の表(修正のとき)、Open questions。
