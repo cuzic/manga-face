@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {CHARACTERS, RANGES} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
-import {lineValidate} from '../src/line/index.ts';
+import {lineTopViolations, lineValidate} from '../src/line/index.ts';
 import {lineGrid} from '../tools/measure-line.ts';
 
 test('the head grid (low, stepped middle, high) x 4 expressions has no line violations', () => {
@@ -42,4 +42,18 @@ test('hair strands/range violations stay (range and strands are kept for every g
   const vs = lineValidate(c);
   assert.ok(vs.some(v => v.group === 'hair' && v.code === 'strands'), JSON.stringify(vs));
   assert.ok(vs.some(v => v.group === 'hair' && v.code === 'range'), JSON.stringify(vs));
+});
+
+test('line-top fires below 23 and clears at 23', () => {
+  const bad = lineTopViolations(22.9);
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0]?.group, 'head');
+  assert.equal(bad[0]?.code, 'line-top');
+  assert.deepEqual(lineTopViolations(23), []);
+});
+
+test("a bad palette slot keeps the palette group (skin 'not-a-colour')", () => {
+  const c = {...structuredClone(CHARACTERS.a), palette: {...CHARACTERS.a.palette, skin: 'not-a-colour'}};
+  const vs = lineValidate(c);
+  assert.ok(vs.some(v => v.group === 'palette'), JSON.stringify(vs));
 });
