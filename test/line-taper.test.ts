@@ -8,7 +8,7 @@ const straight: Seg[] = [['M', [0, 0]], ['L', [100, 0]]];
 test('a straight centerline with full ramps keeps max width over the measured middle', () => {
   const {d, widths} = taper(straight, {max: 4, tip: 1, rampIn: 0.2, rampOut: 0.2});
   assert.equal(widths.length, 10);
-  assert.ok(widths.every(w => w === 4), JSON.stringify(widths));
+  assert.ok(widths.every(w => Math.abs(w - 4) <= 0.15), JSON.stringify(widths));
   assert.match(d, /^M[^Z]+Z$/);
 });
 
@@ -21,4 +21,10 @@ test('ramps outside 0..0.2 and max below the minimum open width throw', () => {
   assert.throws(() => taper(straight, {max: 4, tip: 1, rampIn: 0.3, rampOut: 0.2}), /rampIn 0\.3 is outside 0\.\.0\.2/);
   assert.throws(() => taper(straight, {max: 4, tip: 1, rampIn: 0.2, rampOut: 0.3}), /rampOut 0\.3 is outside 0\.\.0\.2/);
   assert.throws(() => taper(straight, {max: 2, tip: 1, rampIn: 0.2, rampOut: 0.2}), /max 2 is below the minimum open width 2\.8/);
+});
+
+test('a non-finite tip or max, or a tip outside 0 < tip <= max, throws', () => {
+  assert.throws(() => taper(straight, {max: 4, tip: NaN, rampIn: 0.2, rampOut: 0.2}), /tip NaN is not finite/);
+  assert.throws(() => taper(straight, {max: Infinity, tip: 1, rampIn: 0.2, rampOut: 0.2}), /max Infinity is not finite/);
+  assert.throws(() => taper(straight, {max: 4, tip: 5, rampIn: 0.2, rampOut: 0.2}), /tip 5 is outside 0 < tip <= max \(4\)/);
 });

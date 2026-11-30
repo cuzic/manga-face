@@ -44,11 +44,14 @@ const resample = (pts: Pt[]): Pt[] => {
   return out;
 };
 
-/** A tapered filled shape along the centerline: both sides offset by half the width, closed (`M…L…Z`). `widths` samples the 20–80% middle at 10 points (ADR 0004 D6). */
+/** A tapered filled shape along the centerline: both sides offset by half the width, closed (`M…L…Z`). `widths` measures the emitted shape across the 20–80% middle at 10 points (ADR 0004 D6). */
 export function taper(center: Seg[], shape: TaperShape): TaperFill {
   if (!(shape.rampIn >= 0 && shape.rampIn <= 0.2)) throw new Error(`taper: rampIn ${shape.rampIn} is outside 0..0.2; keep the ramps within 0..0.2 of the centerline length`);
   if (!(shape.rampOut >= 0 && shape.rampOut <= 0.2)) throw new Error(`taper: rampOut ${shape.rampOut} is outside 0..0.2; keep the ramps within 0..0.2 of the centerline length`);
+  if (!Number.isFinite(shape.max)) throw new Error(`taper: max ${shape.max} is not finite; use a finite max >= ${MIN_OPEN_W}`);
   if (!(shape.max >= MIN_OPEN_W)) throw new Error(`taper: max ${shape.max} is below the minimum open width ${MIN_OPEN_W}; use max >= ${MIN_OPEN_W}`);
+  if (!Number.isFinite(shape.tip)) throw new Error(`taper: tip ${shape.tip} is not finite; use a finite tip with 0 < tip <= max`);
+  if (!(shape.tip > 0 && shape.tip <= shape.max)) throw new Error(`taper: tip ${shape.tip} is outside 0 < tip <= max (${shape.max}); keep the tip within 0 < tip <= max`);
   const pts = flatten(center);
   if (pts.length === 0) throw new Error('taper: the centerline is empty; pass at least one segment');
   const sampled = resample(pts);
@@ -65,7 +68,20 @@ export function taper(center: Seg[], shape: TaperShape): TaperFill {
     right.push([p[0] - (-dy / m) * w, p[1] - (dx / m) * w]);
   }
   const d = [...left, ...[...right].reverse()].map((q, i) => `${i === 0 ? 'M' : 'L'}${n(q[0])} ${n(q[1])}`).join('') + 'Z';
+  // Measure the emitted sides (linearly interpolated between the resampled points), not the formula,
+  // so an offset bug shows up in the D6 widths.
+  const side = (arr: Pt[], t: number): Pt => {
+    const f = t * (POINTS - 1);
+    const k = Math.min(POINTS - 2, Math.max(0, Math.floor(f)));
+    const u = Math.min(1, Math.max(0, f - k));
+    const a = arr[k] ?? [0, 0], b = arr[k + 1] ?? [0, 0];
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  };
   const widths: number[] = [];
-  for (let i = 0; i < 10; i++) widths.push(n(widthAt(shape, 0.2 + 0.6 * i / 9)));
+  for (let i = 0; i < 10; i++) {
+    const l = side(left, 0.2 + 0.6 * i / 9), r = side(right, 0.2 + 0.6 * i / 9);
+    const dx = l[0] - r[0], dy = l[1] - r[1];
+    widths.push(n(Math.sqrt(dx * dx + dy * dy)));
+  }
   return {d, widths};
 }
