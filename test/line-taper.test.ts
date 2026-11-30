@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import type {Seg} from '../src/geometry.ts';
+import {taper} from '../src/line/index.ts';
+
+const straight: Seg[] = [['M', [0, 0]], ['L', [100, 0]]];
+
+test('a straight centerline with full ramps keeps max width over the measured middle', () => {
+  const {d, widths} = taper(straight, {max: 4, tip: 1, rampIn: 0.2, rampOut: 0.2});
+  assert.equal(widths.length, 10);
+  assert.ok(widths.every(w => w === 4), JSON.stringify(widths));
+  assert.match(d, /^M[^Z]+Z$/);
+});
+
+test('a zero ramp keeps full width on that side', () => {
+  const {widths} = taper(straight, {max: 4, tip: 1, rampIn: 0, rampOut: 0});
+  assert.ok(widths.every(w => w === 4), JSON.stringify(widths));
+});
+
+test('ramps outside 0..0.2 and max below the minimum open width throw', () => {
+  assert.throws(() => taper(straight, {max: 4, tip: 1, rampIn: 0.3, rampOut: 0.2}), /rampIn 0\.3 is outside 0\.\.0\.2/);
+  assert.throws(() => taper(straight, {max: 4, tip: 1, rampIn: 0.2, rampOut: 0.3}), /rampOut 0\.3 is outside 0\.\.0\.2/);
+  assert.throws(() => taper(straight, {max: 2, tip: 1, rampIn: 0.2, rampOut: 0.2}), /max 2 is below the minimum open width 2\.8/);
+});
