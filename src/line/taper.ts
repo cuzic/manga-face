@@ -79,9 +79,18 @@ export function taper(center: Seg[], shape: TaperShape): TaperFill {
   };
   const widths: number[] = [];
   for (let i = 0; i < 10; i++) {
-    const l = side(left, 0.2 + 0.6 * i / 9), r = side(right, 0.2 + 0.6 * i / 9);
+    const t = 0.2 + 0.6 * i / 9;
+    const l = side(left, t), r = side(right, t);
+    // The local tangent from the resampled neighbors; the width is the side-to-side
+    // distance projected onto its normal, so a collapsed (tangent-offset) shape reads ~0.
+    const k = Math.min(POINTS - 2, Math.max(1, Math.round(t * (POINTS - 1))));
+    const ta = at(k - 1), tb = at(k + 1);
+    let tx = tb[0] - ta[0], ty = tb[1] - ta[1];
+    const tl = Math.sqrt(tx * tx + ty * ty);
+    if (tl === 0) { tx = 1; ty = 0; }
+    const m = tl === 0 ? 1 : tl;
     const dx = l[0] - r[0], dy = l[1] - r[1];
-    widths.push(n(Math.sqrt(dx * dx + dy * dy)));
+    widths.push(n(Math.abs(dx * (-ty / m) + dy * (tx / m))));
   }
   return {d, widths};
 }
