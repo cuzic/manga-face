@@ -12,6 +12,13 @@ test('a straight centerline with full ramps keeps max width over the measured mi
   assert.match(d, /^M[^Z]+Z$/);
 });
 
+test('a curved centerline keeps max width over the measured middle (perpendicular to the local tangent)', () => {
+  const arc: Seg[] = [['M', [0, 0]], ['Q', [8, 8], [0, 16]]];
+  const {widths} = taper(arc, {max: 4, tip: 1, rampIn: 0.2, rampOut: 0.2});
+  assert.equal(widths.length, 10);
+  assert.ok(widths.every(w => Math.abs(w - 4) <= 0.15), JSON.stringify(widths));
+});
+
 test('a zero ramp keeps full width on that side', () => {
   const {widths} = taper(straight, {max: 4, tip: 1, rampIn: 0, rampOut: 0});
   assert.ok(widths.every(w => w === 4), JSON.stringify(widths));
