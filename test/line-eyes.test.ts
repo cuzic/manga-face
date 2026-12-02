@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {CHARACTERS, CX} from '../src/index.ts';
+import {CHARACTERS, CX, CY, PRESETS} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
 import {resolveEye} from '../src/eyes.ts';
-import {LINE_GRAY, LINE_INK, LINE_PAPER, lineEye, lineEyes, lineFragment, lineNormalize} from '../src/line/index.ts';
+import {LINE_EYE_OVERRIDES, LINE_GRAY, LINE_INK, LINE_PAPER, lineEye, lineEyes, lineFragment, lineNormalize} from '../src/line/index.ts';
 
 const EXPRS = ['neutral', 'smile', 'laugh', 'surprise'];
 const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
@@ -96,4 +96,48 @@ test('the L3 eye kinds throw with an L3 pointer', () => {
 test('the expression changes the eyes (L1a drew the same fragment for every expression)', () => {
   const frags = EXPRS.map(e => lineFragment(CHARACTERS.a, e).fragment);
   assert.equal(new Set(frags).size, EXPRS.length);
+});
+
+/** One line-art eye of a normalized character (the same resolution lineEyes uses). */
+const oneEye = (ch: Character, expression: string, s: -1 | 1) => {
+  const e = resolveEye(ch.eyes, {...PRESETS[expression]?.eye, ...LINE_EYE_OVERRIDES[expression]});
+  const ex = CX + s * ch.eyes.gap, ey = CY + ch.eyes.y;
+  return {e, ex, ey, svg: lineEye(e, s, ex, ey, 'e').svg};
+};
+
+test('the lower lid stays on the outer half of the eye (pr30-round1 m3)', () => {
+  for (const [id, ch] of PEOPLE) for (const e of ['neutral', 'smile', 'surprise']) {
+    const c = lineNormalize(ch);
+    for (const s of [-1, 1] as const) {
+      const {ex, svg} = oneEye(c, e, s);
+      // The lower lid is the first ink path (lower, double, upper, flick).
+      const d = [...svg.matchAll(/<path d="([^"]+)" fill="#22201b"/g)][0]?.[1] ?? '';
+      const nums = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+      assert.ok(nums.length >= 4, `${id}/${e}/${s}: no lower-lid path`);
+      for (let i = 0; i < nums.length; i += 2) {
+        const x = nums[i] ?? ex;
+        assert.ok(s === 1 ? x > ex : x < ex, `${id}/${e}/${s}: lower-lid point ${x} is past the eye centre ${ex}`);
+      }
+    }
+  }
+});
+
+test('the dot highlight sits below the big highlight centre (pr30-round1 m4)', () => {
+  for (const [id, ch] of PEOPLE) for (const e of ['neutral', 'smile', 'surprise']) {
+    const c = lineNormalize(ch);
+    for (const s of [-1, 1] as const) {
+      const {e: eye, ex, ey, svg} = oneEye(c, e, s);
+      const a = eye.w, b = s === -1 ? eye.hL : eye.h;
+      const rx = a * 0.64 * eye.iris, ry = Math.min(b * 0.98, b * 0.98 * eye.iris);
+      const icx = ex + s * eye.lookX * s, icy = ey + 3 + eye.lookY;
+      const circles = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#ffffff"/g)];
+      const dot = circles[circles.length - 1];
+      const big = [...svg.matchAll(/<ellipse cx="([\d.]+)" cy="([\d.]+)" rx="([\d.]+)" ry="([\d.]+)" fill="#ffffff"/g)][0];
+      assert.ok(dot && big, `${id}/${e}/${s}: highlights missing`);
+      assert.ok(Math.abs(Number(dot[1]) - (icx + s * rx * 0.28)) <= 0.06, `${id}/${e}/${s}: dot cx ${dot[1]}`);
+      assert.ok(Math.abs(Number(dot[2]) - (icy - ry * 0.12)) <= 0.06, `${id}/${e}/${s}: dot cy ${dot[2]}`);
+      assert.ok(Math.abs(Number(dot[3]) - Math.max(1.0, rx * 0.07)) <= 0.06, `${id}/${e}/${s}: dot r ${dot[3]}`);
+      assert.ok(Number(dot[2]) > Number(big[2]), `${id}/${e}/${s}: dot cy ${dot[2]} is not below the big cy ${big[2]}`);
+    }
+  }
 });

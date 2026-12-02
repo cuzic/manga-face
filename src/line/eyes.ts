@@ -1,4 +1,4 @@
-import {CX, CY, dOf, flatten, n} from '../geometry.ts';
+import {CX, CY, dOf, faceHalfWidth, flatten, n} from '../geometry.ts';
 import type {Pt, Seg} from '../geometry.ts';
 import {resolveEye} from '../eyes.ts';
 import {LASH} from '../params.ts';
@@ -65,7 +65,7 @@ export function lineEye(e: ResolvedEye, s: -1 | 1, ex: number, ey: number, id: s
     + `<ellipse cx="${n(icx)}" cy="${n(icy(-ry * 0.05))}" rx="${n(rx * 0.42)}" ry="${n(ry * 0.5)}" fill="${LINE_INK}"/>`;
   const hi = `<ellipse cx="${n(ex + s * (ix - rx * 0.3))}" cy="${n(icy(-ry * 0.38))}" rx="${n(rx * 0.3)}" ry="${n(ry * 0.26)}" fill="${LINE_PAPER}"/>`
     + (e.hl === 2 ? `<circle cx="${n(ex + s * (ix + rx * 0.38))}" cy="${n(icy(ry * 0.42))}" r="${n(rx * 0.14)}" fill="${LINE_PAPER}"/>` : '')
-    + `<circle cx="${n(icx + s * rx * 0.25)}" cy="${n(icy(-ry * 0.45))}" r="${n(Math.max(1.0, rx * 0.07))}" fill="${LINE_PAPER}"/>`;
+    + `<circle cx="${n(icx + s * rx * 0.28)}" cy="${n(icy(-ry * 0.12))}" r="${n(Math.max(1.0, rx * 0.07))}" fill="${LINE_PAPER}"/>`;
   const lidSegs: Seg[] = [['M', P(-a - 1, 2)], ['C', P(-a * 0.7, top(-b * 1.2)), P(a * 0.35, top(-b * 1.3)), P(a + 1, oy)]];
   const upper = taper(lidSegs, {max: e.lidW, tip: 1.0, rampIn: 0.1, rampOut: 0, grow: 0.4});
   const flick = e.lashes
@@ -74,10 +74,11 @@ export function lineEye(e: ResolvedEye, s: -1 | 1, ex: number, ey: number, id: s
   const dblPts = subpathByArc(lidSegs, 0.3, 0.9, 13).map(([x, y]): Pt => [x, y - (b * 0.22 + e.lidW)]);
   const dblFirst = dblPts[0] ?? [ex, ey];
   const dbl = taper([['M', dblFirst], ...dblPts.slice(1).map((p): Seg => ['L', p])], {max: 2.9, tip: 0.8, rampIn: 0.2, rampOut: 0.2});
-  const lower = taper(
-    [['M', P(a * 0.9, 1 + 1.5)], ['C', P(a * 0.55, b * (0.8 - sq * 0.8) - sq * 5 + 1.5), P(-a * 0.2, b * (0.95 - sq * 0.8) - sq * 5 + 1.5), P(-a * 0.6, b * (0.7 - sq * 0.6) - sq * 4 + 1.5)]],
-    {max: 2.9, tip: 0.8, rampIn: 0.2, rampOut: 0.2},
-  );
+  // The lower lid traces the outer half of the opening's lower line (the line runs
+  // from the outer corner, so arc-length t 0..0.5), shifted down 1.5 (pr30-round1 m3).
+  const lowerPts = subpathByArc([['M', P(a, oy)], ...lowerSegs], 0, 0.5, 13).map(([x, y]): Pt => [x, y + 1.5]);
+  const lowerFirst = lowerPts[0] ?? [ex, ey];
+  const lower = taper([['M', lowerFirst], ...lowerPts.slice(1).map((p): Seg => ['L', p])], {max: 2.9, tip: 0.8, rampIn: 0.2, rampOut: 0.2});
   const svg = `<clipPath id="${id}"><path d="${shape}"/></clipPath><path d="${shape}" fill="${LINE_PAPER}"/>`
     + `<g clip-path="url(#${id})">${iris}${hi}</g>`
     + `<path d="${lower.d}" fill="${LINE_INK}"/><path d="${dbl.d}" fill="${LINE_INK}"/><path d="${upper.d}" fill="${LINE_INK}"/>`
@@ -92,6 +93,28 @@ export function lineEye(e: ResolvedEye, s: -1 | 1, ex: number, ey: number, id: s
 }
 
 export interface LineEyeBox {top: number; bottom: number; left: number; right: number}
+
+/**
+ * The line-art eye-outside-face check on one drawn box (ADR 0004 D3, pr30-round1 M1): the box's outer
+ * edge must fit in `faceHalfWidth - 4` at every y from the box top to the box bottom (1-unit steps plus
+ * both ends). A y outside the face outline's vertical span reads half width 0, so it always fails.
+ * Returns the first failing y with its values, or null when the box fits at every y.
+ */
+export function eyeOutsideFace(face: Pt[], box: LineEyeBox): {y: number; far: number; limit: number} | null {
+  const far = Math.max(Math.abs(box.right - CX), Math.abs(box.left - CX));
+  for (let y = box.top; y < box.bottom; y += 1) {
+    const limit = faceHalfWidth(face, y) - 4;
+    if (far > limit) return {y, far, limit};
+  }
+  const end = faceHalfWidth(face, box.bottom) - 4;
+  if (far > end) return {y: box.bottom, far, limit: end};
+  return null;
+}
+
+/** The line-art eyes-touch check on one expression's pair (pr30-round1 n1): the inner edges are under 4 apart, or an inner edge crosses CX. `left` is the left-eye box, `right` the right-eye box. */
+export function eyesTouch(left: LineEyeBox, right: LineEyeBox): boolean {
+  return right.left - left.right < 4 || right.left < CX || left.right > CX;
+}
 
 /** Both line-art eyes of one expression: the public preset with the line overrides, resolved and placed like the colored eyes. */
 export function lineEyes(ch: Base, expression: string): {svg: string; tapers: TaperReport[]; boxes: [LineEyeBox, LineEyeBox]} {

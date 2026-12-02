@@ -1,5 +1,5 @@
 export {bodySvg, earsSvg, faceSvg, neckSvg, tempHairSvg, tempHairTop} from './body.ts';
-export {lineEye, lineEyes} from './eyes.ts';
+export {eyeOutsideFace, eyesTouch, lineEye, lineEyes} from './eyes.ts';
 export type {LineEyeBox} from './eyes.ts';
 export {lineFragment} from './fragment.ts';
 export type {LineFragment} from './fragment.ts';

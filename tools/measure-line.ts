@@ -12,7 +12,7 @@ const LINE_PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTE
 /** One fragment ≤ 10 KB (ADR 0001 D7). */
 const FRAGMENT_MAX = 10 * 1024;
 
-/** The L1b invariant grid (ADR 0004 L1b): each head and eye range at its low end, stepped middle and high end (the rest from character a, lashes true and false), plus the narrowest face with the widest eyes. */
+/** The L1b invariant grid (ADR 0004 L1b): each head and eye range at its low end, stepped middle and high end (the rest from character a, lashes true and false), plus the narrowest face with the widest eyes and the jawless short-face wide-eye combos. */
 export function lineGrid(): Character[] {
   const out: Character[] = [];
   const items: ReadonlyArray<readonly ['head' | 'eyes', string]> = [
@@ -34,6 +34,16 @@ export function lineGrid(): Character[] {
   narrow.eyes.w = RANGES['eyes.w'][1];
   narrow.eyes.gap = RANGES['eyes.gap'][1];
   out.push(narrow);
+  // pr30-round1 M1: a jawless short face with tall low eyes (lashes on and off).
+  for (const lashes of [true, false]) {
+    const low = structuredClone(CHARACTERS.a) as Character;
+    low.head.jaw = RANGES['head.jaw'][0];
+    low.head.chin = RANGES['head.chin'][0];
+    low.eyes.h = RANGES['eyes.h'][1];
+    low.eyes.y = RANGES['eyes.y'][1];
+    low.eyes.lashes = lashes;
+    out.push(low);
+  }
   return out;
 }
 

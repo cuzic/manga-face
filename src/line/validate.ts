@@ -1,8 +1,8 @@
-import {CX, CY, faceHalfWidth, faceSegs, flatten, n} from '../geometry.ts';
+import {faceSegs, flatten, n} from '../geometry.ts';
 import type {Character} from '../params.ts';
 import {validateWithRanges} from '../validate.ts';
 import type {Violation} from '../validate.ts';
-import {lineEyes} from './eyes.ts';
+import {eyeOutsideFace, eyesTouch, lineEyes} from './eyes.ts';
 import {lineNormalize} from './params.ts';
 import {LINE_RANGES} from './params.ts';
 import {lineFragment} from './fragment.ts';
@@ -16,17 +16,16 @@ export function lineTopViolations(top: number): Violation[] {
 export function lineEyeViolations(ch: Character, expressions: readonly string[]): Violation[] {
   const out: Violation[] = [];
   const face = flatten(faceSegs(ch.head));
-  const eyeLimit = faceHalfWidth(face, CY + ch.eyes.y) - 4;
   for (const expression of expressions) {
-    for (const eye of lineEyes(ch, expression).boxes) {
-      const far = Math.max(Math.abs(eye.right - CX), Math.abs(eye.left - CX));
-      const near = Math.min(Math.abs(eye.right - CX), Math.abs(eye.left - CX));
-      if (far > eyeLimit) {
-        out.push({group: 'eyes', code: 'eye-outside-face', expression, message: `${expression}: an eye leaves the face (${n(far)} > ${n(eyeLimit)})`});
+    const [left, right] = lineEyes(ch, expression).boxes;
+    for (const eye of [left, right]) {
+      const v = eyeOutsideFace(face, eye);
+      if (v) {
+        out.push({group: 'eyes', code: 'eye-outside-face', expression, message: `${expression}: an eye leaves the face (y=${n(v.y)}: ${n(v.far)} > ${n(v.limit)})`});
       }
-      if (near < 4) {
-        out.push({group: 'eyes', code: 'eyes-touch', expression, message: `${expression}: the eyes touch at the centre`});
-      }
+    }
+    if (eyesTouch(left, right)) {
+      out.push({group: 'eyes', code: 'eyes-touch', expression, message: `${expression}: the eyes touch at the centre`});
     }
   }
   return out;
