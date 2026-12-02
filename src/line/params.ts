@@ -25,17 +25,20 @@ const eyeOverflow = (c: Base): number => {
 
 /**
  * The line-art normalize (ADR 0004 D3/D4): the public clamp, snap and dependent constraints under LINE_RANGES,
- * then eyes.gap, then eyes.w, then eyes.h, are lowered until the widest line-eye box over the 4 expressions fits in the face.
+ * then eyes.gap, then eyes.w, then eyes.h, then eyes.y (upwards, so mouth.y >= eyes.y + 28 still holds),
+ * are lowered until the widest line-eye box over the 4 expressions fits in the face.
  */
 export function lineNormalize<T extends Base>(ch: T): T {
   const c = normalizeWithRanges(ch, LINE_RANGES);
   const [, , gapSt] = LINE_RANGES['eyes.gap'];
   const [, , wSt] = LINE_RANGES['eyes.w'];
   const [, , hSt] = LINE_RANGES['eyes.h'];
+  const [, , ySt] = LINE_RANGES['eyes.y'];
   for (let guard = 0; guard < 100 && eyeOverflow(c) > 0; guard++) {
     if (c.eyes.gap > LINE_RANGES['eyes.gap'][0]) c.eyes.gap = Math.round((c.eyes.gap - gapSt) * 1e6) / 1e6;
     else if (c.eyes.w > LINE_RANGES['eyes.w'][0]) c.eyes.w = Math.round((c.eyes.w - wSt) * 1e6) / 1e6;
     else if (c.eyes.h > LINE_RANGES['eyes.h'][0]) c.eyes.h = Math.round((c.eyes.h - hSt) * 1e6) / 1e6;
+    else if (c.eyes.y > LINE_RANGES['eyes.y'][0]) c.eyes.y = Math.round((c.eyes.y - ySt) * 1e6) / 1e6;
     else break;
   }
   return c;
