@@ -19,6 +19,25 @@ test('a curved centerline keeps max width over the measured middle (perpendicula
   assert.ok(widths.every(w => Math.abs(w - 4) <= 0.15), JSON.stringify(widths));
 });
 
+test('a 90-degree V reports the pinched drawn width below 2.8 (pr25-round3 m1)', () => {
+  const v: Seg[] = [['M', [0, 0]], ['L', [24, 24]], ['L', [48, 0]]];
+  const {widths} = taper(v, {max: 3, tip: 1, rampIn: 0.2, rampOut: 0.2});
+  assert.equal(widths.length, 10);
+  assert.ok(Math.min(...widths) < 2.8, JSON.stringify(widths));
+});
+
+test('grow thins the start and widens towards the end', () => {
+  const {widths} = taper(straight, {max: 5, tip: 1, rampIn: 0, rampOut: 0, grow: 0.4});
+  assert.equal(widths.length, 10);
+  assert.ok(widths.every((w, i) => i === 0 || w >= (widths[i - 1] ?? 0)), JSON.stringify(widths));
+  assert.ok(Math.abs((widths[0] ?? 0) - 3.4) <= 0.15, JSON.stringify(widths));
+  assert.ok(Math.abs((widths[9] ?? 0) - 4.6) <= 0.15, JSON.stringify(widths));
+});
+
+test('grow outside 0..0.5 throws', () => {
+  assert.throws(() => taper(straight, {max: 5, tip: 1, rampIn: 0, rampOut: 0, grow: 0.6}), /grow 0\.6 is outside 0\.\.0\.5/);
+});
+
 test('a zero ramp keeps full width on that side', () => {
   const {widths} = taper(straight, {max: 4, tip: 1, rampIn: 0, rampOut: 0});
   assert.ok(widths.every(w => w === 4), JSON.stringify(widths));
