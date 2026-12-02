@@ -96,6 +96,13 @@ test('eyes-touch fires when an inner edge crosses CX even with 4+ between the ed
   assert.equal(eyesTouch({...left, right: CX - 5}, {...right, left: CX + 5}), false);
 });
 
+test('eyes-touch fires when the right inner edge crosses CX even with 4+ between the edges (pr30-round2 n1)', () => {
+  const left: LineEyeBox = {top: 150, bottom: 170, left: CX - 40, right: CX - 13};
+  const right: LineEyeBox = {top: 150, bottom: 170, left: CX - 9, right: CX + 40};
+  assert.equal(eyesTouch(left, right), true);
+  assert.equal(eyesTouch({...left, right: CX - 4}, {...right, left: CX}), false);
+});
+
 test('one step outside a non-hair range is still reported', () => {
   const [, hi, st] = RANGES['head.cheek'];
   const c = {...structuredClone(CHARACTERS.a), head: {...CHARACTERS.a.head, cheek: hi + st}} as Character;

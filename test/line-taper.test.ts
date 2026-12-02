@@ -24,6 +24,13 @@ test('a 90-degree V throws: a corner past 30 degrees is drawn as two tapers (pr3
   assert.throws(() => taper(v, {max: 3, tip: 1, rampIn: 0.2, rampOut: 0.2}), /bends past 30 degrees/);
 });
 
+test('a 45-degree fold throws and a 25-degree fold passes (pr30-round2 m2)', () => {
+  const fold45: Seg[] = [['M', [0, 0]], ['L', [50, 0]], ['L', [85.4, 35.4]]];
+  assert.throws(() => taper(fold45, {max: 3, tip: 1, rampIn: 0.2, rampOut: 0.2}), /bends past 30 degrees/);
+  const fold25: Seg[] = [['M', [0, 0]], ['L', [50, 0]], ['L', [95.3, 21.1]]];
+  assert.doesNotThrow(() => taper(fold25, {max: 3, tip: 1, rampIn: 0.2, rampOut: 0.2}));
+});
+
 test('grow thins the start and widens towards the end', () => {
   const {widths} = taper(straight, {max: 5, tip: 1, rampIn: 0, rampOut: 0, grow: 0.4});
   assert.equal(widths.length, 10);
