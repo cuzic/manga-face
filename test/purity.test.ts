@@ -5,7 +5,15 @@ import {test} from 'node:test';
 import {build} from 'esbuild';
 
 const src = path.join(import.meta.dirname, '../src');
-const files = fs.readdirSync(src).filter(f => f.endsWith('.ts'));
+const listTs = (dir: string): string[] => fs.readdirSync(dir, {withFileTypes: true}).flatMap(e =>
+  e.isDirectory() ? listTs(path.join(dir, e.name))
+  : e.name.endsWith('.ts') ? [path.relative(src, path.join(dir, e.name)).replaceAll('\\', '/')] : []);
+const files = listTs(src).sort();
+
+test('the file list covers subdirectories (src/hair/* and src/line/* must not leak through)', () => {
+  assert.ok(files.includes('hair/bob.ts'), files.join(', '));
+  assert.ok(files.some(f => f.startsWith('line/')), files.join(', '));
+});
 
 test('src/ is pure: no node:* import, no fs / process / Date / Math.random, no Math.cos / sin / pow / hypot (every engine must give the same bytes)', () => {
   assert.ok(files.length > 0);

@@ -12,6 +12,7 @@ import {assertLoads} from './conformance.ts';
 import {ADR0074, BOX, CHARACTERS, CX, CY, HAIR, HEAD_R, INK, KEY_BELOW, SCALE, SKIN, GENERATOR, contrast, faceFragment, needsKeyline, normalize, randomCharacter, randomCharacterDetailed, toManifest, validate, RANGES, type Character} from '../src/index.ts';
 import {sheet} from './gallery.ts';
 import {FEATURE_MIN_FRACTION, KEYLINE_MIN_PIXELS, judge, judgePixels, lowest, median} from './measure-check.ts';
+import {lineSection} from './measure-line.ts';
 import type {Distribution, Person} from './measure-check.ts';
 import {OUT, STAGE_HEIGHT, STAGE_WIDTH, extremes, randomCases, showcase} from './stage-cases.ts';
 
@@ -206,6 +207,11 @@ async function measure(dir: string, check: boolean) {
       ...gated.map(({criterion, pass, value}) => ({criterion, pass, value})),
       ...judgePixels(features, control, {hairFace, faceNeck}),
     );
+
+    // 5b. line art (ADR 0004 D5): determinism, minimum width, top anchors, invariants, size
+    const line = await lineSection(page);
+    Object.assign(stat, line.stats);
+    checks.push(...line.checks);
   } finally {
     await br.close();
   }
