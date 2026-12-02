@@ -73,9 +73,22 @@ export function taper(center: Seg[], shape: TaperShape): TaperFill {
   if (!Number.isFinite(shape.tip)) throw new Error(`taper: tip ${shape.tip} is not finite; use a finite tip with 0 < tip <= max`);
   if (!(shape.tip > 0 && shape.tip <= shape.max)) throw new Error(`taper: tip ${shape.tip} is outside 0 < tip <= max (${shape.max}); keep the tip within 0 < tip <= max`);
   if (!((shape.grow ?? 0) >= 0 && (shape.grow ?? 0) <= 0.5)) throw new Error(`taper: grow ${shape.grow} is outside 0..0.5; keep grow within 0..0.5 so the start stays visible`);
-  const pts = flatten(center);
+  // 40 subdivisions per curve: with the default 10, a smooth but curvy lid reads a
+  // false corner (31 degrees) where the true resampled bend is 25 degrees.
+  const pts = flatten(center, 40);
   if (pts.length === 0) throw new Error('taper: the centerline is empty; pass at least one segment');
   const sampled = resample(pts);
+  // No corners: the angle between two adjacent resampled spans must stay within
+  // 30 degrees (cos >= 0.866 from the dot product; Math.sqrt only), so the D6
+  // widths cannot miss a pinch between samples (pr30-round1 m1).
+  for (let k = 0; k + 2 < sampled.length; k++) {
+    const p = sampled[k] ?? [0, 0], q = sampled[k + 1] ?? [0, 0], r = sampled[k + 2] ?? [0, 0];
+    const ux = q[0] - p[0], uy = q[1] - p[1], vx = r[0] - q[0], vy = r[1] - q[1];
+    const lu = Math.sqrt(ux * ux + uy * uy), lv = Math.sqrt(vx * vx + vy * vy);
+    if (lu === 0 || lv === 0) continue;
+    const cos = (ux * vx + uy * vy) / (lu * lv);
+    if (cos < 0.866) throw new Error(`taper: the centerline bends past 30 degrees (cos ${Math.round(cos * 1000) / 1000} < 0.866); draw the corner as two tapers`);
+  }
   const at = (k: number): Pt => sampled[Math.min(sampled.length - 1, Math.max(0, k))] ?? [0, 0];
   const left: Pt[] = [], right: Pt[] = [];
   for (let k = 0; k < sampled.length; k++) {

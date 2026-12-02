@@ -19,11 +19,9 @@ test('a curved centerline keeps max width over the measured middle (perpendicula
   assert.ok(widths.every(w => Math.abs(w - 4) <= 0.15), JSON.stringify(widths));
 });
 
-test('a 90-degree V reports the pinched drawn width below 2.8 (pr25-round3 m1)', () => {
+test('a 90-degree V throws: a corner past 30 degrees is drawn as two tapers (pr30-round1 m1)', () => {
   const v: Seg[] = [['M', [0, 0]], ['L', [24, 24]], ['L', [48, 0]]];
-  const {widths} = taper(v, {max: 3, tip: 1, rampIn: 0.2, rampOut: 0.2});
-  assert.equal(widths.length, 10);
-  assert.ok(Math.min(...widths) < 2.8, JSON.stringify(widths));
+  assert.throws(() => taper(v, {max: 3, tip: 1, rampIn: 0.2, rampOut: 0.2}), /bends past 30 degrees/);
 });
 
 test('grow thins the start and widens towards the end', () => {
