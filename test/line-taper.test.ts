@@ -30,8 +30,8 @@ test('grow thins the start and widens towards the end', () => {
   const {widths} = taper(straight, {max: 5, tip: 1, rampIn: 0, rampOut: 0, grow: 0.4});
   assert.equal(widths.length, 10);
   assert.ok(widths.every((w, i) => i === 0 || w >= (widths[i - 1] ?? 0)), JSON.stringify(widths));
-  assert.ok(Math.abs((widths[0] ?? 0) - 3.4) <= 0.15, JSON.stringify(widths));
-  assert.ok(Math.abs((widths[9] ?? 0) - 4.6) <= 0.15, JSON.stringify(widths));
+  assert.ok(Math.abs((widths[0] ?? 0) - 3.46) <= 0.15, JSON.stringify(widths));
+  assert.ok(Math.abs((widths[9] ?? 0) - 4.54) <= 0.15, JSON.stringify(widths));
 });
 
 test('grow outside 0..0.5 throws', () => {

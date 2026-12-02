@@ -100,7 +100,10 @@ export function taper(center: Seg[], shape: TaperShape): TaperFill {
   };
   const widths: number[] = [];
   for (let i = 0; i < 10; i++) {
-    const t = 0.2 + 0.6 * i / 9;
+    // Midpoints of the 10 sub-intervals of the 20-80% middle: the t=0.2/0.8
+    // endpoints catch a diagonal shortcut onto the sloped ramp, which is ramp
+    // geometry, not the corner pinch D6 measures (issue #28 Q1).
+    const t = 0.2 + 0.6 * (i + 0.5) / 10;
     const l = side(left, t), r = side(right, t);
     // The drawn thickness: the shorter of the two cross distances to the whole
     // opposite side, so a pinch at a corner reads below the full width.
