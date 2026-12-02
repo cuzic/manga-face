@@ -39,14 +39,14 @@ const bbox = (pts: Pt[]): {top: number; bottom: number; left: number; right: num
   return {top: Math.min(...ys), bottom: Math.max(...ys), left: Math.min(...xs), right: Math.max(...xs)};
 };
 
-/** One line-art eye (ADR 0004 D2): the paper opening, the 3-layer iris clipped to it, paper highlights, and the lid tapers. `e` is the public `resolveEye` result; only the lid/iris geometry is reused, the drawing is rewritten here. */
-export function lineEye(e: ResolvedEye, s: -1 | 1, ex: number, ey: number, id: string): {svg: string; tapers: TaperReport[]; top: number; bottom: number; left: number; right: number} {
+/** One line-art eye (ADR 0004 D2): the paper opening, the 3-layer iris clipped to it, paper highlights, and the lid tapers. `e` is the public `resolveEye` result; only the lid/iris geometry is reused, the drawing is rewritten here. `points` are the drawn outline points the box is taken from (the iris and highlights are clipped inside the opening, so they add nothing). */
+export function lineEye(e: ResolvedEye, s: -1 | 1, ex: number, ey: number, id: string): {svg: string; tapers: TaperReport[]; top: number; bottom: number; left: number; right: number; points: Pt[]} {
   const P = (x: number, y: number): Pt => [ex + s * x, ey + y];
   const a = e.w, b = s === -1 ? e.hL : e.h, oy = -e.tilt;
   const side = s === -1 ? 'left' : 'right';
   if (e.kind === 'arc') {
     const closed = taper([['M', P(-a, 3)], ['Q', P(0, 3 - b * 1.25), P(a, 3)]], {max: e.lidW, tip: 1.0, rampIn: 0.2, rampOut: 0.2});
-    return {svg: `<path d="${closed.d}" fill="${LINE_INK}"/>`, tapers: [{part: `eye-${side}-closed`, widths: closed.widths}], ...bbox(closed.points)};
+    return {svg: `<path d="${closed.d}" fill="${LINE_INK}"/>`, tapers: [{part: `eye-${side}-closed`, widths: closed.widths}], ...bbox(closed.points), points: closed.points};
   }
   if (e.kind === 'arcDown' || e.kind === 'cross' || e.kind === 'dot') {
     throw new Error(`lineEye: ${e.kind} eyes are drawn at L3; L1b draws open, half and arc eyes only`);
@@ -89,26 +89,26 @@ export function lineEye(e: ResolvedEye, s: -1 | 1, ex: number, ey: number, id: s
     {part: `eye-${side}-lid`, widths: upper.widths},
     ...(flick ? [{part: `eye-${side}-flick`, widths: flick.widths}] : []),
   ];
-  return {svg, tapers, ...bbox([...flatten([...upperSegs, ...lowerSegs]), ...lower.points, ...dbl.points, ...upper.points, ...(flick ? flick.points : [])])};
+  const points = [...flatten([...upperSegs, ...lowerSegs]), ...lower.points, ...dbl.points, ...upper.points, ...(flick ? flick.points : [])];
+  return {svg, tapers, ...bbox(points), points};
 }
 
 export interface LineEyeBox {top: number; bottom: number; left: number; right: number}
 
 /**
- * The line-art eye-outside-face check on one drawn box (ADR 0004 D3, pr30-round1 M1): the box's outer
- * edge must fit in `faceHalfWidth - 4` at every y from the box top to the box bottom (1-unit steps plus
- * both ends). A y outside the face outline's vertical span reads half width 0, so it always fails.
- * Returns the first failing y with its values, or null when the box fits at every y.
+ * The line-art eye-outside-face check on one eye's drawn points (ADR 0004 D3, pr30-round2 m1): every
+ * point must fit in `faceHalfWidth - 4` at its own height. A y outside the face outline's vertical
+ * span reads half width 0, so it always fails. Returns the worst point's y with its values, or null
+ * when every point fits. The flick points are included, so the ADR's "including the flick" holds.
  */
-export function eyeOutsideFace(face: Pt[], box: LineEyeBox): {y: number; far: number; limit: number} | null {
-  const far = Math.max(Math.abs(box.right - CX), Math.abs(box.left - CX));
-  for (let y = box.top; y < box.bottom; y += 1) {
+export function eyeOutsideFace(face: Pt[], points: Pt[]): {y: number; far: number; limit: number} | null {
+  let worst: {y: number; far: number; limit: number} | null = null;
+  for (const [x, y] of points) {
+    const far = Math.abs(x - CX);
     const limit = faceHalfWidth(face, y) - 4;
-    if (far > limit) return {y, far, limit};
+    if (far > limit && (!worst || far - limit > worst.far - worst.limit)) worst = {y, far, limit};
   }
-  const end = faceHalfWidth(face, box.bottom) - 4;
-  if (far > end) return {y: box.bottom, far, limit: end};
-  return null;
+  return worst;
 }
 
 /** The line-art eyes-touch check on one expression's pair (pr30-round1 n1): the inner edges are under 4 apart, or an inner edge crosses CX. `left` is the left-eye box, `right` the right-eye box. */
@@ -116,8 +116,8 @@ export function eyesTouch(left: LineEyeBox, right: LineEyeBox): boolean {
   return right.left - left.right < 4 || right.left < CX || left.right > CX;
 }
 
-/** Both line-art eyes of one expression: the public preset with the line overrides, resolved and placed like the colored eyes. */
-export function lineEyes(ch: Base, expression: string): {svg: string; tapers: TaperReport[]; boxes: [LineEyeBox, LineEyeBox]} {
+/** Both line-art eyes of one expression: the public preset with the line overrides, resolved and placed like the colored eyes. `boxes` feed the eyes-touch check, `points` the outside-face check. */
+export function lineEyes(ch: Base, expression: string): {svg: string; tapers: TaperReport[]; boxes: [LineEyeBox, LineEyeBox]; points: [Pt[], Pt[]]} {
   const pr = PRESETS[expression];
   if (!pr) throw new Error(`unknown expression ${expression}`);
   const e = resolveEye(ch.eyes, {...pr.eye, ...LINE_EYE_OVERRIDES[expression]});
@@ -128,5 +128,6 @@ export function lineEyes(ch: Base, expression: string): {svg: string; tapers: Ta
     boxes: [
       {top: l.top, bottom: l.bottom, left: l.left, right: l.right},
       {top: r.top, bottom: r.bottom, left: r.left, right: r.right},
-    ]};
+    ],
+    points: [l.points, r.points]};
 }

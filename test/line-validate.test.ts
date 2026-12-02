@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {CHARACTERS, CX, CY, PRESETS, RANGES} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
 import {faceHalfWidth, faceSegs, flatten} from '../src/geometry.ts';
+import type {Pt} from '../src/geometry.ts';
 import {LASH} from '../src/params.ts';
 import {LINE_RANGES, eyeOutsideFace, eyesTouch, lineEyeViolations, lineEyes, lineNormalize, lineTopViolations, lineValidate} from '../src/line/index.ts';
 import type {LineEyeBox} from '../src/line/index.ts';
@@ -14,13 +15,19 @@ test('the head and eye grid (low, stepped middle, high, lashes on and off) + the
   for (const c of grid) assert.deepEqual(lineValidate(c), [], `${JSON.stringify(c.head)} ${JSON.stringify(c.eyes)}`);
 });
 
+test('pr30-round2 m1: lineNormalize leaves the built-in eyes untouched', () => {
+  for (const [id, ch] of Object.entries(CHARACTERS)) {
+    assert.deepEqual(lineNormalize(structuredClone(ch)).eyes, ch.eyes, id);
+  }
+});
+
 test('pr30-round1 M1: the repro combo fires without normalize and clears with it', () => {
   const c = {...structuredClone(CHARACTERS.a),
     head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0, chinW: 16},
     eyes: {...CHARACTERS.a.eyes, w: 18, h: 26, tilt: 3, iris: 0.8, y: 28, gap: 46, lashes: false, lidW: 5.5}} as Character;
   const face = flatten(faceSegs(c.head));
   const fired = ['neutral', 'smile', 'laugh', 'surprise'].filter(expression =>
-    lineEyes(c, expression).boxes.some(box => eyeOutsideFace(face, box) !== null));
+    lineEyes(c, expression).points.some(pts => eyeOutsideFace(face, pts) !== null));
   assert.ok(fired.length > 0, 'eyeOutsideFace stays silent on the repro combo');
   assert.deepEqual(lineValidate(c), [], JSON.stringify(lineValidate(c)));
 });
@@ -30,10 +37,12 @@ test('eye-outside-face clears exactly at the limit and fires 0.1 past it (pr30-r
   const face = flatten(faceSegs(c.head));
   const y0 = CY + c.eyes.y;
   const limit = faceHalfWidth(face, y0) - 4;
-  const boxAt = (far: number): LineEyeBox => ({top: y0, bottom: y0, left: CX + 1, right: CX + far});
-  assert.equal(eyeOutsideFace(face, boxAt(limit)), null);
-  const v = eyeOutsideFace(face, boxAt(limit + 0.1));
+  const at = (far: number): Pt[] => [[CX + far, y0]];
+  assert.equal(eyeOutsideFace(face, at(limit)), null);
+  const v = eyeOutsideFace(face, at(limit + 0.1));
   assert.ok(v !== null && v.y === y0, JSON.stringify(v));
+  const w = eyeOutsideFace(face, [[CX + 1, y0], [CX + limit + 0.5, y0]]);
+  assert.ok(w !== null && w.far > limit + 0.1, `the worst point is not reported: ${JSON.stringify(w)}`);
 });
 
 test('head.jaw = 0 on character a has no line violations (undrawn mouth geometry is ignored)', () => {

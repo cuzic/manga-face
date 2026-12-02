@@ -47,9 +47,9 @@ export function lineGrid(): Character[] {
   return out;
 }
 
-/** The L1b eye-range sweep: head cheek/jaw/chinW ends x eye w/gap/y/tilt/h/iris/lidW ends x lashes (2048 combos), eye invariants after lineNormalize. */
+/** The L1b eye-range sweep: head cheek/chin/jaw/chinW ends x eye w/gap/y/tilt/h/iris/lidW ends x lashes (4096 combos), eye invariants after lineNormalize. */
 export function lineEyeRanges(): {combos: number; broken: number; examples: string[]} {
-  const headKeys = ['head.cheek', 'head.jaw', 'head.chinW'] as const;
+  const headKeys = ['head.cheek', 'head.chin', 'head.jaw', 'head.chinW'] as const;
   const eyeKeys = ['eyes.w', 'eyes.gap', 'eyes.y', 'eyes.tilt', 'eyes.h', 'eyes.iris', 'eyes.lidW'] as const;
   const keys = [...headKeys, ...eyeKeys];
   const examples: string[] = [];

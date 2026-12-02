@@ -12,14 +12,15 @@ export function lineTopViolations(top: number): Violation[] {
   return top < 23 ? [{group: 'head', code: 'line-top', message: `the line-art top (${top}) is above the stage limit; keep the hair top at y >= 23`}] : [];
 }
 
-/** The line-art eye checks on the supplied geometry (no normalization; the caller normalizes): same codes and message shapes as the public eye checks, on the line-eye boxes with the flick. */
+/** The line-art eye checks on the supplied geometry (no normalization; the caller normalizes): same codes and message shapes as the public eye checks, on the drawn line-eye points (the flick included) and the eye boxes. */
 export function lineEyeViolations(ch: Character, expressions: readonly string[]): Violation[] {
   const out: Violation[] = [];
   const face = flatten(faceSegs(ch.head));
   for (const expression of expressions) {
-    const [left, right] = lineEyes(ch, expression).boxes;
-    for (const eye of [left, right]) {
-      const v = eyeOutsideFace(face, eye);
+    const eyes = lineEyes(ch, expression);
+    const [left, right] = eyes.boxes;
+    for (const pts of eyes.points) {
+      const v = eyeOutsideFace(face, pts);
       if (v) {
         out.push({group: 'eyes', code: 'eye-outside-face', expression, message: `${expression}: an eye leaves the face (y=${n(v.y)}: ${n(v.far)} > ${n(v.limit)})`});
       }
