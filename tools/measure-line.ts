@@ -6,26 +6,70 @@ import path from 'node:path';
 import type {Page} from 'playwright-chromium';
 import {BOX, CHARACTERS, RANGES, type Character} from '../src/index.ts';
 import {clamp} from '../src/params.ts';
-import {MIN_OPEN_W, lineFragment, lineValidate} from '../src/line/index.ts';
+import {LINE_EXPRS, MIN_OPEN_W, lineEyeViolations, lineFragment, lineNormalize, lineValidate} from '../src/line/index.ts';
 
-const LINE_EXPRS = ['neutral', 'smile', 'laugh', 'surprise'];
 const LINE_PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
 /** One fragment ≤ 10 KB (ADR 0001 D7). */
 const FRAGMENT_MAX = 10 * 1024;
 
-/** The L1a invariant grid: each head range at its low end, stepped middle and high end, the rest from character a. */
+/** The L1b invariant grid (ADR 0004 L1b): each head and eye range at its low end, stepped middle and high end (the rest from character a, lashes true and false), plus the narrowest face with the widest eyes and the jawless short-face wide-eye combos. */
 export function lineGrid(): Character[] {
   const out: Character[] = [];
-  for (const field of ['cheek', 'chin', 'jaw', 'chinW'] as const) {
-    const range = RANGES[`head.${field}`];
+  const items: ReadonlyArray<readonly ['head' | 'eyes', string]> = [
+    ['head', 'cheek'], ['head', 'chin'], ['head', 'jaw'], ['head', 'chinW'],
+    ['eyes', 'w'], ['eyes', 'h'], ['eyes', 'tilt'], ['eyes', 'iris'], ['eyes', 'y'], ['eyes', 'gap'], ['eyes', 'lidW'],
+  ];
+  for (const [group, field] of items) {
+    const range = RANGES[`${group}.${field}` as keyof typeof RANGES];
     const [lo, hi] = range;
-    for (const v of [lo, clamp((lo + hi) / 2, range), hi]) {
-      const c = structuredClone(CHARACTERS.a);
-      c.head[field] = v;
+    for (const v of [lo, clamp((lo + hi) / 2, range), hi]) for (const lashes of [true, false]) {
+      const c = structuredClone(CHARACTERS.a) as Character;
+      (c[group] as Record<string, number | boolean>)[field] = v;
+      c.eyes.lashes = lashes;
       out.push(c);
     }
   }
+  const narrow = structuredClone(CHARACTERS.a) as Character;
+  narrow.head.cheek = RANGES['head.cheek'][0];
+  narrow.eyes.w = RANGES['eyes.w'][1];
+  narrow.eyes.gap = RANGES['eyes.gap'][1];
+  out.push(narrow);
+  // pr30-round1 M1: a jawless short face with tall low eyes (lashes on and off).
+  for (const lashes of [true, false]) {
+    const low = structuredClone(CHARACTERS.a) as Character;
+    low.head.jaw = RANGES['head.jaw'][0];
+    low.head.chin = RANGES['head.chin'][0];
+    low.eyes.h = RANGES['eyes.h'][1];
+    low.eyes.y = RANGES['eyes.y'][1];
+    low.eyes.lashes = lashes;
+    out.push(low);
+  }
   return out;
+}
+
+/** The L1b eye-range sweep: head cheek/chin/jaw/chinW ends x eye w/gap/y/tilt/h/iris/lidW ends x lashes (4096 combos), eye invariants after lineNormalize. */
+export function lineEyeRanges(): {combos: number; broken: number; examples: string[]} {
+  const headKeys = ['head.cheek', 'head.chin', 'head.jaw', 'head.chinW'] as const;
+  const eyeKeys = ['eyes.w', 'eyes.gap', 'eyes.y', 'eyes.tilt', 'eyes.h', 'eyes.iris', 'eyes.lidW'] as const;
+  const keys = [...headKeys, ...eyeKeys];
+  const examples: string[] = [];
+  let combos = 0, broken = 0;
+  for (let m = 0; m < 2 ** keys.length; m++) for (const lashes of [true, false]) {
+    const c = structuredClone(CHARACTERS.a) as Character;
+    keys.forEach((k, i) => {
+      const [group, field] = k.split('.') as [keyof Character, string];
+      const range = RANGES[k];
+      (c[group] as Record<string, number>)[field] = (m >> i) & 1 ? range[1] : range[0];
+    });
+    c.eyes.lashes = lashes;
+    combos++;
+    const vs = lineEyeViolations(lineNormalize(c), LINE_EXPRS);
+    if (vs.length) {
+      broken++;
+      if (examples.length < 5) examples.push(`${JSON.stringify(c.head)} ${JSON.stringify(c.eyes)}: ${vs.map(v => `${v.code}:${v.expression}`).join(',')}`);
+    }
+  }
+  return {combos, broken, examples};
 }
 
 async function lineDeterminism(page: Page): Promise<{nodeStable: boolean; chromiumIdentical: boolean; cases: number}> {
@@ -93,9 +137,10 @@ export async function lineSection(page: Page): Promise<{stats: Record<string, un
   const w = lineMinWidth();
   const rows = await lineAnchors(page);
   const inv = lineInvariants();
+  const eye = lineEyeRanges();
   const size = lineSizes();
   return {
-    stats: {lineDeterminism: det, lineMinWidth: w, lineAnchors: rows, lineInvariants: inv, lineSizes: size.bytes},
+    stats: {lineDeterminism: det, lineMinWidth: w, lineAnchors: rows, lineInvariants: inv, lineEyeRanges: eye, lineSizes: size.bytes},
     checks: [
       {criterion: 'Line art determinism', pass: det.nodeStable && det.chromiumIdentical,
         value: `Node twice (one from a clone): ${det.nodeStable}, Node/Chromium: ${det.chromiumIdentical} (${det.cases} fragments)`},
@@ -105,6 +150,8 @@ export async function lineSection(page: Page): Promise<{stats: Record<string, un
         value: Object.entries(rows).map(([id, r]) => `${id}: ${r.declaredTop} / ${r.rasterTop ?? 'empty raster'}`).join(', ')},
       {criterion: 'Line art invariants', pass: inv.bad === 0,
         value: inv.bad ? `${inv.bad}/${inv.points} grid points invalid (${JSON.stringify(inv.why)})` : `${inv.points}/${inv.points} grid points valid`},
+      {criterion: 'Line art eye ranges', pass: eye.broken === 0,
+        value: eye.broken ? `${eye.broken}/${eye.combos} combos violate (${eye.examples.join(' | ')})` : `${eye.broken}/${eye.combos} combos violate`},
       {criterion: 'Line art size', pass: size.ok,
         value: `${Object.entries(size.bytes).map(([e, b]) => `${e}: ${b} B`).join(', ')} (fragment <= 10 KB, ADR 0001 D7)`},
     ],

@@ -2,10 +2,10 @@ import {flatten, n} from '../geometry.ts';
 import type {Pt, Seg} from '../geometry.ts';
 import {MIN_OPEN_W} from './style.ts';
 
-/** The width profile of a tapered fill (ramps are fractions of the centerline length, ADR 0004 D1). */
-export interface TaperShape {max: number; tip: number; rampIn: number; rampOut: number}
-/** A closed tapered fill (`M…L…Z`, ink-filled by the caller) with the D6 width samples. */
-export interface TaperFill {d: string; widths: number[]}
+/** The width profile of a tapered fill (ramps are fractions of the centerline length, ADR 0004 D1). `grow` thins the start: the width is multiplied by `1 - grow * (1 - t)`. */
+export interface TaperShape {max: number; tip: number; rampIn: number; rampOut: number; grow?: number}
+/** A closed tapered fill (`M…L…Z`, ink-filled by the caller) with the D6 width samples and the emitted outline points (unrounded, for bounding boxes). */
+export interface TaperFill {d: string; widths: number[]; points: Pt[]}
 /** A taper's measured widths, named by the part it belongs to. */
 export interface TaperReport {part: string; widths: number[]}
 
@@ -14,7 +14,27 @@ const POINTS = 25;
 const widthAt = (shape: TaperShape, t: number): number => {
   const fIn = shape.rampIn === 0 ? 1 : t / shape.rampIn;
   const fOut = shape.rampOut === 0 ? 1 : (1 - t) / shape.rampOut;
-  return shape.tip + (shape.max - shape.tip) * Math.min(1, fIn, fOut);
+  return (shape.tip + (shape.max - shape.tip) * Math.min(1, fIn, fOut)) * (1 - (shape.grow ?? 0) * (1 - t));
+};
+
+/** Shortest distance from a point to a segment (Math.sqrt only). */
+const distToSeg = (p: Pt, a: Pt, b: Pt): number => {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+  const qx = p[0] - (a[0] + dx * t), qy = p[1] - (a[1] + dy * t);
+  return Math.sqrt(qx * qx + qy * qy);
+};
+
+/** Shortest distance from a point to an open polyline (Math.sqrt only). */
+const distToPoly = (p: Pt, poly: Pt[]): number => {
+  let best = Infinity;
+  for (let i = 0; i + 1 < poly.length; i++) {
+    const a = poly[i], b = poly[i + 1];
+    if (!a || !b) continue;
+    best = Math.min(best, distToSeg(p, a, b));
+  }
+  return best;
 };
 
 /** Resamples the polyline to POINTS evenly spaced points by arc length (linear interpolation; Math.sqrt only). */
@@ -52,9 +72,23 @@ export function taper(center: Seg[], shape: TaperShape): TaperFill {
   if (!(shape.max >= MIN_OPEN_W)) throw new Error(`taper: max ${shape.max} is below the minimum open width ${MIN_OPEN_W}; use max >= ${MIN_OPEN_W}`);
   if (!Number.isFinite(shape.tip)) throw new Error(`taper: tip ${shape.tip} is not finite; use a finite tip with 0 < tip <= max`);
   if (!(shape.tip > 0 && shape.tip <= shape.max)) throw new Error(`taper: tip ${shape.tip} is outside 0 < tip <= max (${shape.max}); keep the tip within 0 < tip <= max`);
-  const pts = flatten(center);
+  if (!((shape.grow ?? 0) >= 0 && (shape.grow ?? 0) <= 0.5)) throw new Error(`taper: grow ${shape.grow} is outside 0..0.5; keep grow within 0..0.5 so the start stays visible`);
+  // 40 subdivisions per curve: with the default 10, a smooth but curvy lid reads a
+  // false corner (31 degrees) where the true resampled bend is 25 degrees.
+  const pts = flatten(center, 40);
   if (pts.length === 0) throw new Error('taper: the centerline is empty; pass at least one segment');
   const sampled = resample(pts);
+  // No corners: the angle between two adjacent resampled spans must stay within
+  // 30 degrees (cos >= 0.866 from the dot product; Math.sqrt only), so the D6
+  // widths cannot miss a pinch between samples (pr30-round1 m1).
+  for (let k = 0; k + 2 < sampled.length; k++) {
+    const p = sampled[k] ?? [0, 0], q = sampled[k + 1] ?? [0, 0], r = sampled[k + 2] ?? [0, 0];
+    const ux = q[0] - p[0], uy = q[1] - p[1], vx = r[0] - q[0], vy = r[1] - q[1];
+    const lu = Math.sqrt(ux * ux + uy * uy), lv = Math.sqrt(vx * vx + vy * vy);
+    if (lu === 0 || lv === 0) continue;
+    const cos = (ux * vx + uy * vy) / (lu * lv);
+    if (cos < 0.866) throw new Error(`taper: the centerline bends past 30 degrees (cos ${Math.round(cos * 1000) / 1000} < 0.866); draw the corner as two tapers`);
+  }
   const at = (k: number): Pt => sampled[Math.min(sampled.length - 1, Math.max(0, k))] ?? [0, 0];
   const left: Pt[] = [], right: Pt[] = [];
   for (let k = 0; k < sampled.length; k++) {
@@ -79,18 +113,14 @@ export function taper(center: Seg[], shape: TaperShape): TaperFill {
   };
   const widths: number[] = [];
   for (let i = 0; i < 10; i++) {
-    const t = 0.2 + 0.6 * i / 9;
+    // Midpoints of the 10 sub-intervals of the 20-80% middle: the t=0.2/0.8
+    // endpoints catch a diagonal shortcut onto the sloped ramp, which is ramp
+    // geometry, not the corner pinch D6 measures (issue #28 Q1).
+    const t = 0.2 + 0.6 * (i + 0.5) / 10;
     const l = side(left, t), r = side(right, t);
-    // The local tangent from the resampled neighbors; the width is the side-to-side
-    // distance projected onto its normal, so a collapsed (tangent-offset) shape reads ~0.
-    const k = Math.min(POINTS - 2, Math.max(1, Math.round(t * (POINTS - 1))));
-    const ta = at(k - 1), tb = at(k + 1);
-    let tx = tb[0] - ta[0], ty = tb[1] - ta[1];
-    const tl = Math.sqrt(tx * tx + ty * ty);
-    if (tl === 0) { tx = 1; ty = 0; }
-    const m = tl === 0 ? 1 : tl;
-    const dx = l[0] - r[0], dy = l[1] - r[1];
-    widths.push(n(Math.abs(dx * (-ty / m) + dy * (tx / m))));
+    // The drawn thickness: the shorter of the two cross distances to the whole
+    // opposite side, so a pinch at a corner reads below the full width.
+    widths.push(n(Math.min(distToPoly(l, right), distToPoly(r, left))));
   }
-  return {d, widths};
+  return {d, widths, points: [...left, ...[...right].reverse()]};
 }

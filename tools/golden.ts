@@ -1,5 +1,5 @@
-// node tools/golden.ts [--write] — the goldens: 6 colored cells (3 expressions x 2 reference characters) and 3 line-art
-// cells (a, b, m x neutral) as plain SVG, compared byte for byte.
+// node tools/golden.ts [--write] — the goldens: 6 colored cells (3 expressions x 2 reference characters) and 12 line-art
+// cells (a, b, m x neutral, smile, laugh, surprise) as plain SVG, compared byte for byte.
 // Faces have no text, so no fonts are involved and the same bytes come out on every machine. Change a golden only for an intended change of the look.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,8 +11,8 @@ const CELLS: readonly (readonly [string, Character, string])[] = [
   ...(['neutral', 'smile', 'angry'] as const).map(e => [`young-short-${e}`, {...structuredClone(CHARACTERS.a), mirror: false} as Character, e] as const),
   ...(['neutral', 'smile', 'angry'] as const).map(e => [`young-bob-${e}`, {...structuredClone(CHARACTERS.b), mirror: false} as Character, e] as const),
 ];
-const LINE_CELLS: readonly (readonly [string, Character, string])[] = (['a', 'b', 'm'] as const).map(
-  k => [`${k}-neutral`, {...structuredClone(CHARACTERS[k]), mirror: false} as Character, 'neutral'] as const,
+const LINE_CELLS: readonly (readonly [string, Character, string])[] = (['a', 'b', 'm'] as const).flatMap(k =>
+  (['neutral', 'smile', 'laugh', 'surprise'] as const).map(e => [`${k}-${e}`, {...structuredClone(CHARACTERS[k]), mirror: false} as Character, e] as const),
 );
 export const cellSvg = (ch: Character, expression: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${BOX.join(' ')}" width="${BOX[2]}" height="${BOX[3]}"><rect x="${BOX[0]}" y="${BOX[1]}" width="${BOX[2]}" height="${BOX[3]}" fill="#ffffff"/>${faceFragment(ch, expression).fragment}</svg>\n`;

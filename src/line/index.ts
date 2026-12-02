@@ -1,7 +1,11 @@
 export {bodySvg, earsSvg, faceSvg, neckSvg, tempHairSvg, tempHairTop} from './body.ts';
+export {eyeOutsideFace, eyesTouch, lineEye, lineEyes} from './eyes.ts';
+export type {LineEyeBox} from './eyes.ts';
 export {lineFragment} from './fragment.ts';
 export type {LineFragment} from './fragment.ts';
+export {LINE_EXPRS, LINE_RANGES, lineNormalize} from './params.ts';
+export {LINE_EYE_OVERRIDES} from './presets.ts';
 export {EAR_W, LINE_GRAY, LINE_INK, LINE_PAPER, MIN_OPEN_W, OUTLINE_W} from './style.ts';
 export {taper} from './taper.ts';
 export type {TaperFill, TaperReport, TaperShape} from './taper.ts';
-export {lineTopViolations, lineValidate} from './validate.ts';
+export {lineEyeViolations, lineTopViolations, lineValidate} from './validate.ts';

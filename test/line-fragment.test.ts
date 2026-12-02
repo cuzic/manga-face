@@ -23,18 +23,27 @@ test('line art uses only the three line colors, and the same input gives the sam
 test('the face, ears, neck, body and temporary hair are paper-backed (no transparent or none fill)', () => {
   for (const [id, ch] of PEOPLE) {
     const {fragment} = lineFragment(ch, 'neutral');
-    assert.equal((fragment.match(/fill="#ffffff"/g) ?? []).length, 6, id);
+    // 6 base shapes + 2 eye openings + 6 highlights (big, small and dot per eye)
+    assert.equal((fragment.match(/fill="#ffffff"/g) ?? []).length, 14, id);
     assert.equal((fragment.match(/fill="none"/g) ?? []).length, 1, `${id}: only the collar is an open line`);
     assert.doesNotMatch(fragment, /transparent|fill-opacity/, id);
   }
 });
 
-test('the tapers are the two inner ear lines, all widths at or above the minimum', () => {
+test('the tapers are the ear lines and the named eye tapers, all widths at or above the minimum', () => {
   const {tapers} = lineFragment(CHARACTERS.a, 'neutral');
-  assert.deepEqual(tapers.map(t => t.part), ['ear-inner-left', 'ear-inner-right']);
-  for (const t of tapers) {
-    assert.equal(t.widths.length, 10, t.part);
-    assert.ok(t.widths.every(w => w >= MIN_OPEN_W), `${t.part}: ${JSON.stringify(t.widths)}`);
+  assert.deepEqual(tapers.map(t => t.part), ['ear-inner-left', 'ear-inner-right',
+    'eye-left-lower', 'eye-left-double', 'eye-left-lid', 'eye-left-flick',
+    'eye-right-lower', 'eye-right-double', 'eye-right-lid', 'eye-right-flick']);
+  const {tapers: laugh} = lineFragment(CHARACTERS.a, 'laugh');
+  assert.deepEqual(laugh.map(t => t.part), ['ear-inner-left', 'ear-inner-right', 'eye-left-closed', 'eye-right-closed']);
+  const {tapers: mature} = lineFragment(CHARACTERS.m, 'neutral');
+  assert.ok(!mature.some(t => t.part.endsWith('flick')), 'mature has no lashes, so no flick taper');
+  for (const [id, ch] of PEOPLE) for (const e of EXPRS) {
+    for (const t of lineFragment(ch, e).tapers) {
+      assert.equal(t.widths.length, 10, `${id}/${e}/${t.part}`);
+      assert.ok(t.widths.every(w => w >= MIN_OPEN_W), `${id}/${e}/${t.part}: ${JSON.stringify(t.widths)}`);
+    }
   }
 });
 
