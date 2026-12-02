@@ -21,6 +21,17 @@ test('pr30-round2 m1: lineNormalize leaves the built-in eyes untouched', () => {
   }
 });
 
+test('pr30-round3 m1: lineNormalize moves eyes.y up before cutting eyes.h', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0, chinW: 0},
+    eyes: {...CHARACTERS.a.eyes, w: 18, h: 26, tilt: -8, iris: 0.6, y: 28, gap: 36, lashes: true, lidW: 4.5}} as Character;
+  const norm = lineNormalize(structuredClone(c));
+  assert.equal(norm.eyes.h, 26);
+  assert.ok(norm.eyes.y < 28, `eyes.y did not move up: ${norm.eyes.y}`);
+  assert.equal(norm.eyes.y, 20);
+  assert.deepEqual(lineValidate(structuredClone(c)), []);
+});
+
 test('pr30-round1 M1: the repro combo fires without normalize and clears with it', () => {
   const c = {...structuredClone(CHARACTERS.a),
     head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0, chinW: 16},
