@@ -1,8 +1,11 @@
-import {faceSegs, flatten, n} from '../geometry.ts';
+import {CX, CY, faceHalfWidth, faceSegs, flatten, n} from '../geometry.ts';
 import type {Character} from '../params.ts';
+import {PRESETS} from '../presets.ts';
 import {validateWithRanges} from '../validate.ts';
 import type {Violation} from '../validate.ts';
+import {lineBrows} from './brows.ts';
 import {eyeOutsideFace, eyesTouch, lineEyes} from './eyes.ts';
+import {lineMouth} from './mouth.ts';
 import {lineNormalize} from './params.ts';
 import {LINE_RANGES} from './params.ts';
 import {lineFragment} from './fragment.ts';
@@ -32,10 +35,58 @@ export function lineEyeViolations(ch: Character, expressions: readonly string[])
   return out;
 }
 
-/** The line-art check (ADR 0004 D4): the public ranges/strands/head/palette under LINE_RANGES, the line-eye checks, and the top check. Brows (brow-into-eye) come with L1c. */
+/** The line-art brow checks on the supplied geometry (no normalization; the caller normalizes): same codes and message shapes as the public brow checks, on the drawn brow boxes against the same side's line-eye box (the flick included, ADR 0004 D3). */
+export function lineBrowViolations(ch: Character, expressions: readonly string[]): Violation[] {
+  const out: Violation[] = [];
+  for (const expression of expressions) {
+    const brows = lineBrows(ch, expression).boxes;
+    const eyes = lineEyes(ch, expression).boxes;
+    brows.forEach((brow, i) => {
+      const eyeTop = (eyes[i]?.top ?? 0) + 1;
+      if (brow.bottom > eyeTop) {
+        out.push({group: 'brows', code: 'brow-into-eye', expression, message: `${expression}: a brow reaches into its eye (${n(brow.bottom)} > ${n(eyeTop)})`});
+      }
+      if (brow.top < CY - 100) {
+        out.push({group: 'brows', code: 'brow-outside-head', expression, message: `${expression}: a brow leaves the head`});
+      }
+    });
+  }
+  return out;
+}
+
+/** The line-art mouth checks on the supplied geometry (no normalization; the caller normalizes): same codes and message shapes as the public mouth checks, on the drawn mouth box (not a hand-written box). */
+export function lineMouthViolations(ch: Character, expressions: readonly string[]): Violation[] {
+  const out: Violation[] = [];
+  const face = flatten(faceSegs(ch.head));
+  const eyeY = CY + ch.eyes.y;
+  const mouthHalfWidth = faceHalfWidth(face, CY + ch.mouth.y);
+  for (const expression of expressions) {
+    const pr = PRESETS[expression];
+    if (!pr) throw new Error(`unknown expression ${expression}`);
+    const mouth = lineMouth(pr.mouth, ch.mouth.w, CY + ch.mouth.y, 'mo');
+    if (mouth.left < CX - mouthHalfWidth + 6 || mouth.right > CX + mouthHalfWidth - 6) {
+      out.push({group: 'mouth', code: 'mouth-outside-face', expression, message: `${expression}: the mouth leaves the face`});
+    }
+    if (mouth.bottom > CY + ch.head.chin - 4) {
+      out.push({group: 'mouth', code: 'mouth-reaches-chin', expression, message: `${expression}: the mouth reaches the chin`});
+    }
+    if (!(mouth.left <= CX && CX <= mouth.right)) {
+      out.push({group: 'mouth', code: 'mouth-anchor', expression, message: `${expression}: the mouth anchor x is outside the mouth`});
+    }
+    if (mouth.top < eyeY + 20) {
+      out.push({group: 'mouth', code: 'mouth-near-eyes', expression, message: `${expression}: the mouth is too close to the eyes`});
+    }
+  }
+  return out;
+}
+
+/** The line-art check (ADR 0004 D4): the public ranges/strands/head/palette under LINE_RANGES, the line-eye, line-brow and line-mouth checks, and the top check. */
 export function lineValidate(ch: Character, expressions: readonly string[] = ['neutral', 'smile', 'laugh', 'surprise']): Violation[] {
   const out = validateWithRanges(ch, LINE_RANGES, expressions).filter(v => v.code === 'range' || v.code === 'strands' || v.group === 'head' || v.group === 'palette');
-  out.push(...lineEyeViolations(lineNormalize(ch), expressions));
+  const norm = lineNormalize(ch);
+  out.push(...lineEyeViolations(norm, expressions));
+  out.push(...lineBrowViolations(norm, expressions));
+  out.push(...lineMouthViolations(norm, expressions));
   const {top} = lineFragment(ch, expressions[0] ?? 'neutral');
   out.push(...lineTopViolations(top));
   return out;

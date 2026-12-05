@@ -5,7 +5,7 @@ import type {Character} from '../src/index.ts';
 import {faceHalfWidth, faceSegs, flatten} from '../src/geometry.ts';
 import type {Pt} from '../src/geometry.ts';
 import {LASH} from '../src/params.ts';
-import {LINE_RANGES, eyeOutsideFace, eyesTouch, lineEyeViolations, lineEyes, lineNormalize, lineTopViolations, lineValidate} from '../src/line/index.ts';
+import {LINE_RANGES, eyeOutsideFace, eyesTouch, lineBrowViolations, lineEyeViolations, lineEyes, lineMouthViolations, lineNormalize, lineTopViolations, lineValidate} from '../src/line/index.ts';
 import type {LineEyeBox} from '../src/line/index.ts';
 import {lineGrid} from '../tools/measure-line.ts';
 
@@ -56,7 +56,7 @@ test('eye-outside-face clears exactly at the limit and fires 0.1 past it (pr30-r
   assert.ok(w !== null && w.far > limit + 0.1, `the worst point is not reported: ${JSON.stringify(w)}`);
 });
 
-test('head.jaw = 0 on character a has no line violations (undrawn mouth geometry is ignored)', () => {
+test('head.jaw = 0 on character a has no line violations (issue #26; the L1c mouth is drawn)', () => {
   const c = {...structuredClone(CHARACTERS.a), head: {...CHARACTERS.a.head, jaw: 0}} as Character;
   assert.deepEqual(lineValidate(c), [], JSON.stringify(lineValidate(c)));
 });
@@ -147,4 +147,83 @@ test("a bad palette slot keeps the palette group (skin 'not-a-colour')", () => {
   const c = {...structuredClone(CHARACTERS.a), palette: {...CHARACTERS.a.palette, skin: 'not-a-colour'}};
   const vs = lineValidate(c);
   assert.ok(vs.some(v => v.group === 'palette'), JSON.stringify(vs));
+});
+
+test('the widest mouth on a jawless face fires mouth-outside-face without lineNormalize (the check itself bites)', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {...CHARACTERS.a.head, jaw: RANGES['head.jaw'][0]},
+    mouth: {...CHARACTERS.a.mouth, w: RANGES['mouth.w'][1]}} as Character;
+  const vs = lineMouthViolations(c, ['neutral', 'smile', 'laugh', 'surprise']);
+  assert.ok(vs.some(v => v.code === 'mouth-outside-face'), JSON.stringify(vs));
+  assert.match(vs.find(v => v.code === 'mouth-outside-face')?.message ?? '', /^[a-z]+: the mouth leaves the face$/);
+});
+
+test('the lowest brows over the tallest tilted eyes fire brow-into-eye without lineNormalize (the check itself bites)', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    brows: {...CHARACTERS.a.brows, dy: RANGES['brows.dy'][1]},
+    eyes: {...CHARACTERS.a.eyes, h: RANGES['eyes.h'][1], tilt: RANGES['eyes.tilt'][1]}} as Character;
+  const vs = lineBrowViolations(c, ['neutral', 'smile', 'laugh', 'surprise']);
+  assert.ok(vs.some(v => v.code === 'brow-into-eye'), JSON.stringify(vs));
+  assert.match(vs.find(v => v.code === 'brow-into-eye')?.message ?? '', /^[a-z]+: a brow reaches into its eye \(/);
+});
+
+test('brow-into-eye sees the flick: small tilted eyes with low brows fire on smile (aperture-only tops stay silent)', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    brows: {...CHARACTERS.a.brows, dy: 8},
+    eyes: {...CHARACTERS.a.eyes, h: 13, tilt: 10}} as Character;
+  const vs = lineBrowViolations(c, ['smile']);
+  assert.ok(vs.some(v => v.code === 'brow-into-eye'), JSON.stringify(vs));
+});
+
+test('brow-into-eye clears exactly at the eye top + 1 (the +1 matches the public check)', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    brows: {...CHARACTERS.a.brows, dy: RANGES['brows.dy'][1]},
+    eyes: {...CHARACTERS.a.eyes, h: RANGES['eyes.h'][1], tilt: RANGES['eyes.tilt'][1]}} as Character;
+  const norm = lineNormalize(structuredClone(c));
+  assert.ok(norm.brows.dy < c.brows.dy, `brows.dy did not move up: ${norm.brows.dy}`);
+  assert.deepEqual(lineBrowViolations(norm, ['neutral', 'smile', 'laugh', 'surprise']), [],
+    JSON.stringify(lineBrowViolations(norm, ['neutral', 'smile', 'laugh', 'surprise'])));
+});
+
+test('the wide-face feature corners (mouth.w, mouth.y, eyes.y ends on an otherwise all-high character) validate empty', () => {
+  // A fast subset of the 2048-combo lineFeatureRanges sweep (the full sweep runs in `pnpm measure`):
+  // 2 x 2 x 2 = 8 combos. Narrow-face corners break on mouth-outside-face (see the issue-#26 open question).
+  const base = structuredClone(CHARACTERS.a) as Character;
+  base.head.cheek = RANGES['head.cheek'][1];
+  base.head.chin = RANGES['head.chin'][1];
+  base.head.jaw = RANGES['head.jaw'][1];
+  base.head.chinW = RANGES['head.chinW'][1];
+  base.eyes.h = RANGES['eyes.h'][1];
+  base.eyes.tilt = RANGES['eyes.tilt'][1];
+  base.brows.thick = RANGES['brows.thick'][1];
+  base.brows.dy = RANGES['brows.dy'][1];
+  for (const w of [RANGES['mouth.w'][0], RANGES['mouth.w'][1]]) {
+    for (const y of [RANGES['mouth.y'][0], RANGES['mouth.y'][1]]) {
+      for (const ey of [RANGES['eyes.y'][0], RANGES['eyes.y'][1]]) {
+        const c = structuredClone(base);
+        c.mouth.w = w; c.mouth.y = y; c.eyes.y = ey;
+        assert.deepEqual(lineValidate(c), [], `mouth.w=${w} mouth.y=${y} eyes.y=${ey}: ${JSON.stringify(lineValidate(c))}`);
+      }
+    }
+  }
+});
+
+test('the mouth loop narrows one step where the drawn growth overflows the public fit', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {cheek: 74, chin: 90, jaw: 1, chinW: 0},
+    eyes: {...CHARACTERS.a.eyes, y: 14},
+    mouth: {w: 48, y: 58}} as Character;
+  const norm = lineNormalize(structuredClone(c));
+  assert.equal(norm.mouth.w, 45);
+  assert.equal(norm.mouth.y, 58);
+  assert.deepEqual(lineValidate(c), [], JSON.stringify(lineValidate(c)));
+});
+
+test('one step above the LINE_RANGES brows.dy and mouth.w ends reports range', () => {
+  const [, dyHi, dySt] = LINE_RANGES['brows.dy'];
+  const dy = {...structuredClone(CHARACTERS.a), brows: {...CHARACTERS.a.brows, dy: dyHi + dySt}} as Character;
+  assert.ok(lineValidate(dy).some(v => v.group === 'brows' && v.code === 'range'), JSON.stringify(lineValidate(dy)));
+  const [, wHi, wSt] = LINE_RANGES['mouth.w'];
+  const w = {...structuredClone(CHARACTERS.a), mouth: {...CHARACTERS.a.mouth, w: wHi + wSt}} as Character;
+  assert.ok(lineValidate(w).some(v => v.group === 'mouth' && v.code === 'range'), JSON.stringify(lineValidate(w)));
 });

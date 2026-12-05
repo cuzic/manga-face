@@ -1,0 +1,78 @@
+import {CX, CY, flatten, n} from '../geometry.ts';
+import type {Pt, Seg} from '../geometry.ts';
+import type {Base} from '../params.ts';
+import type {Preset} from '../presets.ts';
+import {LINE_GRAY, LINE_INK} from './style.ts';
+import {taper} from './taper.ts';
+import type {TaperReport} from './taper.ts';
+
+/** Half the closed-mouth outline width: the flattened curve points grow by this on every side. */
+const OUTLINE_HALF = 1.8;
+
+/** The short shadow line of a nose (ADR 0004 D2): the colored `noseSvg` shapes as a plain ink stroke (no paper underlay: paper face below). */
+export function lineNose(nose: Base['nose']): string {
+  if (nose === 'none') return '';
+  const d = nose === 'dot' ? `M${CX - 3} ${CY + 44}q3 4 6 0` : `M${CX - 2} ${CY + 38}l-3 8l6 0`;
+  return `<path d="${d}" fill="none" stroke="${LINE_INK}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+/** Points on the ellipse (two y-scanned halves, Math.sqrt only): `flatten` cannot read arc (`a`) segments, so the `o` mouth samples the same ellipse it draws. */
+const ellipsePoints = (cx: number, cy: number, rx: number, ry: number): Pt[] => {
+  const pts: Pt[] = [];
+  const M = 24;
+  for (let j = 0; j <= M; j++) {
+    const y = cy - ry + 2 * ry * j / M;
+    const dy = (y - cy) / ry;
+    pts.push([cx + rx * Math.sqrt(Math.max(0, 1 - dy * dy)), y]);
+  }
+  for (let j = M; j >= 0; j--) {
+    const y = cy - ry + 2 * ry * j / M;
+    const dy = (y - cy) / ry;
+    pts.push([cx - rx * Math.sqrt(Math.max(0, 1 - dy * dy)), y]);
+  }
+  return pts;
+};
+
+const closedBox = (pts: Pt[]): {top: number; bottom: number; left: number; right: number} => {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return {top: Math.min(...ys) - OUTLINE_HALF, bottom: Math.max(...ys) + OUTLINE_HALF,
+    left: Math.min(...xs) - OUTLINE_HALF, right: Math.max(...xs) + OUTLINE_HALF};
+};
+
+/** One line-art mouth (ADR 0004 D2/D4): the colored `mouthSvg` curves, redrawn in ink (the open mouth keeps its gray tongue, clipped). The box and `points` come from the drawn curves (taper outlines, or flattened curves grown by half the outline); the clipped tongue adds nothing. */
+export function lineMouth(m: Preset['mouth'], baseW: number, y: number, id: string): {svg: string; tapers: TaperReport[]; top: number; bottom: number; left: number; right: number; points: Pt[]} {
+  const w = baseW * (m.wMul ?? 1), dp = m.depth ?? 1, h = w / 2, x = CX + (m.shift ?? 0);
+  if (m.kind === 'flat' || m.kind === 'smile') {
+    const center: Seg[] = m.kind === 'flat'
+      ? [['M', [x - h, y]], ['Q', [x, y + 3 * dp], [x + h, y - (m.shift ? 3 : 0)]]]
+      : [['M', [x - h, y - 3]], ['Q', [x, y + 8 * dp], [x + h, y - 3]]];
+    const fill = taper(center, {max: 3.6, tip: 1.2, rampIn: 0.2, rampOut: 0.2});
+    const xs = fill.points.map(p => p[0]), ys = fill.points.map(p => p[1]);
+    return {svg: `<path d="${fill.d}" fill="${LINE_INK}"/>`, tapers: [{part: 'mouth', widths: fill.widths}],
+      top: Math.min(...ys), bottom: Math.max(...ys), left: Math.min(...xs), right: Math.max(...xs), points: fill.points};
+  }
+  if (m.kind === 'open') {
+    const dd = `M${n(x - h)} ${n(y - 6)}Q${n(x)} ${n(y - 2)} ${n(x + h)} ${n(y - 6)}Q${n(x + h * 0.7)} ${n(y + 24)} ${n(x)} ${n(y + 24)}Q${n(x - h * 0.7)} ${n(y + 24)} ${n(x - h)} ${n(y - 6)}Z`;
+    const segs: Seg[] = [['M', [x - h, y - 6]], ['Q', [x, y - 2], [x + h, y - 6]],
+      ['Q', [x + h * 0.7, y + 24], [x, y + 24]], ['Q', [x - h * 0.7, y + 24], [x - h, y - 6]], ['Z']];
+    const points = flatten(segs);
+    return {svg: `<clipPath id="${id}"><path d="${dd}"/></clipPath><path d="${dd}" fill="${LINE_INK}"/>`
+      + `<g clip-path="url(#${id})"><ellipse cx="${n(x)}" cy="${n(y + 23)}" rx="${n(h * 0.6)}" ry="9" fill="${LINE_GRAY}"/></g>`
+      + `<path d="${dd}" fill="none" stroke="${LINE_INK}" stroke-width="3.6" stroke-linejoin="round"/>`,
+      tapers: [], ...closedBox(points), points};
+  }
+  if (m.kind === 'o') {
+    const rx = h * 0.85, ry = h * 1.15;
+    const d = `M${n(x - rx)} ${n(y + 4)}a${n(rx)} ${n(ry)} 0 1 0 ${n(rx * 2)} 0a${n(rx)} ${n(ry)} 0 1 0 ${n(-rx * 2)} 0Z`;
+    const points = ellipsePoints(x, y + 4, rx, ry);
+    return {svg: `<path d="${d}" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="3.6" stroke-linejoin="round"/>`,
+      tapers: [], ...closedBox(points), points};
+  }
+  throw new Error(`lineMouth: ${m.kind} mouths are drawn at L3; L1c draws flat, smile, open and o mouths only`);
+}
+
+/** The cheek slashes (ADR 0004 D4): the colored positions, redrawn as short opaque ink strokes. */
+export function lineBlush(W: number): string {
+  return [-1, 1].map(s => [0, 1, 2].map(i =>
+    `<path d="M${n(CX + s * (W - 34) + i * 7 - 8)} ${CY + 54}l6 -10" fill="none" stroke="${LINE_INK}" stroke-width="3" stroke-linecap="round"/>`).join('')).join('');
+}

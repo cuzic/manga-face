@@ -9,7 +9,7 @@ const full = fs.readFileSync(path.join(import.meta.dirname, '../PROVENANCE.md'),
 const text = full.split('## References')[0] ?? full;
 
 test('every part named in the source has a row in PROVENANCE.md (a PR that adds a part adds its row)', () => {
-  for (const part of ['face outline', 'eyes', 'brows', 'mouths', 'nose', 'hair templates', 'presets', 'body, neck, ears', 'line-art face outline', 'line-art taper', 'line-art eyes']) {
+  for (const part of ['face outline', 'eyes', 'brows', 'mouths', 'nose', 'hair templates', 'presets', 'body, neck, ears', 'line-art face outline', 'line-art taper', 'line-art eyes', 'line-art brows', 'line-art nose, mouth, blush']) {
     assert.ok(text.split('\n').some(l => l.startsWith(`| ${part}`)), `no row for: ${part}`);
   }
 });

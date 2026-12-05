@@ -23,20 +23,21 @@ test('line art uses only the three line colors, and the same input gives the sam
 test('the face, ears, neck, body and temporary hair are paper-backed (no transparent or none fill)', () => {
   for (const [id, ch] of PEOPLE) {
     const {fragment} = lineFragment(ch, 'neutral');
-    // 6 base shapes + 2 eye openings + 6 highlights (big, small and dot per eye)
-    assert.equal((fragment.match(/fill="#ffffff"/g) ?? []).length, 14, id);
-    assert.equal((fragment.match(/fill="none"/g) ?? []).length, 1, `${id}: only the collar is an open line`);
+    // 6 base shapes + 2 eye openings + 6 highlights (big, small and dot per eye) + 2 brow underlays
+    assert.equal((fragment.match(/fill="#ffffff"/g) ?? []).length, 16, id);
+    assert.equal((fragment.match(/fill="none"/g) ?? []).length, 2, `${id}: the collar and the nose are open lines`);
     assert.doesNotMatch(fragment, /transparent|fill-opacity/, id);
   }
 });
 
-test('the tapers are the ear lines and the named eye tapers, all widths at or above the minimum', () => {
+test('the tapers are the ear lines and the named eye, brow and mouth tapers, all widths at or above the minimum', () => {
   const {tapers} = lineFragment(CHARACTERS.a, 'neutral');
   assert.deepEqual(tapers.map(t => t.part), ['ear-inner-left', 'ear-inner-right',
     'eye-left-lower', 'eye-left-double', 'eye-left-lid', 'eye-left-flick',
-    'eye-right-lower', 'eye-right-double', 'eye-right-lid', 'eye-right-flick']);
+    'eye-right-lower', 'eye-right-double', 'eye-right-lid', 'eye-right-flick',
+    'brow-left', 'brow-right', 'mouth']);
   const {tapers: laugh} = lineFragment(CHARACTERS.a, 'laugh');
-  assert.deepEqual(laugh.map(t => t.part), ['ear-inner-left', 'ear-inner-right', 'eye-left-closed', 'eye-right-closed']);
+  assert.deepEqual(laugh.map(t => t.part), ['ear-inner-left', 'ear-inner-right', 'eye-left-closed', 'eye-right-closed', 'brow-left', 'brow-right']);
   const {tapers: mature} = lineFragment(CHARACTERS.m, 'neutral');
   assert.ok(!mature.some(t => t.part.endsWith('flick')), 'mature has no lashes, so no flick taper');
   for (const [id, ch] of PEOPLE) for (const e of EXPRS) {

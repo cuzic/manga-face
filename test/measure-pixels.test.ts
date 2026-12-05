@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {judgePixels} from '../tools/measure-check.ts';
+import {judgeLinePixels, judgePixels} from '../tools/measure-check.ts';
 
 const pixels = (worst: number, totalFraction: number) => ({worst: {id: 'case', fraction: worst}, totalFraction, cases: 1512});
 const features = pixels(0.85, 0.95);
@@ -27,4 +27,20 @@ test('⑤ requires all 1512 cases in the pixel grid and its negative control', (
 test('⑥ requires at least 100 changed pixels for every boundary on every face', () => {
   assert.equal(judgePixels(features, control, {...keyChanges, hairFace: [99, 110]})[1].pass, false);
   assert.equal(judgePixels(features, control, {...keyChanges, faceNeck: [110, 99]})[1].pass, false);
+});
+
+const linePixels = (worst: number, totalFraction: number) => ({worst: {id: 'a/#ffffff/neutral', fraction: worst}, totalFraction, cases: 24});
+const lineFeatures = linePixels(0.85, 0.95);
+
+test('line art feature pixels accept the inclusive 85%/95% floors', () => {
+  assert.equal(judgeLinePixels(lineFeatures).pass, true);
+});
+
+test('line art feature pixels reject either floor missed', () => {
+  assert.equal(judgeLinePixels(linePixels(0.8499, 0.96)).pass, false);
+  assert.equal(judgeLinePixels(linePixels(0.89, 0.9499)).pass, false);
+});
+
+test('line art feature pixels require all 24 cases', () => {
+  assert.equal(judgeLinePixels({...lineFeatures, cases: 12}).pass, false);
 });
