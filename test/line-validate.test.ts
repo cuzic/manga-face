@@ -208,6 +208,17 @@ test('the wide-face feature corners (mouth.w, mouth.y, eyes.y ends on an otherwi
   }
 });
 
+test('the mouth loop narrows one step where the drawn growth overflows the public fit', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {cheek: 74, chin: 90, jaw: 1, chinW: 0},
+    eyes: {...CHARACTERS.a.eyes, y: 14},
+    mouth: {w: 48, y: 58}} as Character;
+  const norm = lineNormalize(structuredClone(c));
+  assert.equal(norm.mouth.w, 45);
+  assert.equal(norm.mouth.y, 58);
+  assert.deepEqual(lineValidate(c), [], JSON.stringify(lineValidate(c)));
+});
+
 test('one step above the LINE_RANGES brows.dy and mouth.w ends reports range', () => {
   const [, dyHi, dySt] = LINE_RANGES['brows.dy'];
   const dy = {...structuredClone(CHARACTERS.a), brows: {...CHARACTERS.a.brows, dy: dyHi + dySt}} as Character;
