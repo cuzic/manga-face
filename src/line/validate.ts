@@ -1,11 +1,12 @@
 import {CX, CY, faceSegs, flatten, n} from '../geometry.ts';
+import type {Pt} from '../geometry.ts';
 import type {Character} from '../params.ts';
 import {PRESETS} from '../presets.ts';
 import {validateWithRanges} from '../validate.ts';
 import type {Violation} from '../validate.ts';
 import {lineBrows} from './brows.ts';
 import {eyeOutsideFace, eyesTouch, lineEyes} from './eyes.ts';
-import {lineMouth, mouthOutsideFace} from './mouth.ts';
+import {blushBase, blushOutsideFace, blushPoints, lineMouth, mouthOutsideFace} from './mouth.ts';
 import {lineNormalize} from './params.ts';
 import {LINE_RANGES} from './params.ts';
 import {lineFragment} from './fragment.ts';
@@ -80,13 +81,34 @@ export function lineMouthViolations(ch: Character, expressions: readonly string[
   return out;
 }
 
-/** The line-art check (ADR 0004 D4): the public ranges/strands/head/palette under LINE_RANGES, the line-eye, line-brow and line-mouth checks, and the top check. */
+/** The line-art blush check on one expression's drawn slash ends (pr32-round1 M2): at most one `blush-outside-face` (`group: 'head'`), in the public message shape. */
+export function blushViolations(face: Pt[], points: Pt[], expression: string): Violation[] {
+  const v = blushOutsideFace(face, points);
+  return v ? [{group: 'head', code: 'blush-outside-face', expression,
+    message: `${expression}: a cheek slash leaves the face (y=${n(v.y)}: ${n(v.far)} > ${n(v.limit)})`}] : [];
+}
+
+/** The line-art blush checks on the supplied geometry (no normalization; the caller normalizes): the drawn slash ends against the face, on the expressions that draw them. */
+export function lineBlushViolations(ch: Character, expressions: readonly string[]): Violation[] {
+  const out: Violation[] = [];
+  const face = flatten(faceSegs(ch.head));
+  const points = blushPoints(blushBase(ch.head.cheek, face));
+  for (const expression of expressions) {
+    const pr = PRESETS[expression];
+    if (!pr) throw new Error(`unknown expression ${expression}`);
+    if (pr.blush) out.push(...blushViolations(face, points, expression));
+  }
+  return out;
+}
+
+/** The line-art check (ADR 0004 D4): the public ranges/strands/head/palette under LINE_RANGES, the line-eye, line-brow, line-mouth and line-blush checks, and the top check. */
 export function lineValidate(ch: Character, expressions: readonly string[] = ['neutral', 'smile', 'laugh', 'surprise']): Violation[] {
   const out = validateWithRanges(ch, LINE_RANGES, expressions).filter(v => v.code === 'range' || v.code === 'strands' || v.group === 'head' || v.group === 'palette');
   const norm = lineNormalize(ch);
   out.push(...lineEyeViolations(norm, expressions));
   out.push(...lineBrowViolations(norm, expressions));
   out.push(...lineMouthViolations(norm, expressions));
+  out.push(...lineBlushViolations(norm, expressions));
   const {top} = lineFragment(ch, expressions[0] ?? 'neutral');
   out.push(...lineTopViolations(top));
   return out;

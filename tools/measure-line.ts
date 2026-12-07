@@ -11,6 +11,8 @@ import {FEATURE_MIN_FRACTION, judgeLinePixels} from './measure-check.ts';
 
 /** The darkest comic background tint (svg-diagram `dist/lib/tokens.js` `PALETTE.amber.soft`, used as `COLOR.warm` by `dist/lib/comic/constants.js` for `bg.tint: 'warm'`; svg-diagram 0.5.0, git dep 7481652). Of the three tints its luminance is lowest (warm #f1e3d3 0.7834, cool #dce9f7 0.8021, plain #ffffff 1.0000), so the line pixel check lays it under the fragment as the dark case. */
 const LINE_DARK_BG = '#f1e3d3';
+/** The pixel negative-control face fill (measurement only, never shipped in output): ink (#22201b) against it is 1.76:1, below the 3:1 floor, so the control run must miss a floor while the paper-face run passes. */
+const LINE_CONTROL_FACE = '#4a4740';
 
 const LINE_PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
 /** One fragment ≤ 10 KB (ADR 0001 D7). */
@@ -161,7 +163,7 @@ function lineSizes(): {bytes: Record<string, number>; ok: boolean} {
   return {bytes, ok: Object.values(bytes).every(b => b <= FRAGMENT_MAX)};
 }
 
-/** The L1c feature-line pixel check (ADR 0004 D6): the colored §5 method on `features: 'lines'` vs `features: false` (the nose, the mouth and the laugh arcs), over a/b/m x 4 expressions x white/dark backgrounds. `controlFaceFill` swaps the face paper for the dark control (the same 24 cases, expected to miss a floor). */
+/** The L1c feature-line pixel check (ADR 0004 D6): the colored §5 method on `features: 'lines'` vs `features: false` (the nose, the mouth and the laugh arcs), over a/b/m x 4 expressions x white/dark backgrounds. `controlFaceFill` swaps the face paper for the low-contrast control color (the same 24 cases, expected to miss a floor). */
 async function lineFeaturePixels(page: Page, controlFaceFill?: string): Promise<{worst: {id: string; fraction: number}; failing: string[]; edgePixels: number; passingPixels: number; totalFraction: number; cases: number}> {
   const rect = (bg: string): string => `<rect x="${BOX[0]}" y="${BOX[1]}" width="${BOX[2]}" height="${BOX[3]}" fill="${bg}"/>`;
   const pairs = LINE_PEOPLE.flatMap(([id, ch]) => LINE_EXPRS.flatMap(e => (['#ffffff', LINE_DARK_BG] as const).map(bg =>
@@ -224,7 +226,7 @@ export async function lineSection(page: Page): Promise<{stats: Record<string, un
   const eye = lineEyeRanges();
   const feat = lineFeatureRanges();
   const pixels = await lineFeaturePixels(page);
-  const control = await lineFeaturePixels(page, LINE_DARK_BG);
+  const control = await lineFeaturePixels(page, LINE_CONTROL_FACE);
   const under = lineBrowUnderlay();
   const size = lineSizes();
   return {

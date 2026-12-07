@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {CHARACTERS, CX, CY, PRESETS} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
 import {faceSegs, flatten} from '../src/geometry.ts';
-import {LINE_EXPRS, LINE_GRAY, LINE_INK, LINE_PAPER, LINE_RANGES, lineFragment, lineMouth, lineNormalize, lineValidate, mouthOutsideFace} from '../src/line/index.ts';
+import {LINE_EXPRS, LINE_GRAY, LINE_INK, LINE_PAPER, LINE_RANGES, blushBase, blushOutsideFace, blushPoints, blushViolations, lineBlush, lineBlushViolations, lineFragment, lineMouth, lineNormalize, lineValidate, mouthOutsideFace} from '../src/line/index.ts';
 
 const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
 
@@ -137,4 +137,44 @@ test("the laugh arcs stay in lines mode while the open eyes leave (ADR 0004 D6's
   assert.ok(!bare.tapers.some(t => t.part.startsWith('eye-') || t.part.startsWith('brow-') || t.part === 'mouth'),
     JSON.stringify(bare.tapers.map(t => t.part)));
   assert.ok(!bare.fragment.includes('stroke-width="3.2"'), 'features false leaves out the nose');
+});
+
+test('the blush base leaves a, b and m where the colored blush sits (W - 34)', () => {
+  for (const [id, ch0] of PEOPLE) {
+    const ch = lineNormalize(ch0);
+    const face = flatten(faceSegs(ch.head));
+    assert.equal(blushBase(ch.head.cheek, face), ch.head.cheek - 34, id);
+  }
+});
+
+test('pr32-round1 M2: on the low-jaw repro every slash end stays in the face', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {...CHARACTERS.a.head, cheek: 90, chin: 90, jaw: 0.25, chinW: 0}} as Character;
+  const face = flatten(faceSegs(c.head));
+  const base = blushBase(c.head.cheek, face);
+  assert.ok(base < c.head.cheek - 34, `the base hugs the narrow face: ${base}`);
+  const points = blushPoints(base);
+  assert.equal(points.length, 12);
+  assert.equal(blushOutsideFace(face, points), null, JSON.stringify(blushOutsideFace(face, points)));
+  assert.deepEqual(lineBlushViolations(c, LINE_EXPRS), []);
+  // The drawing and the check share the points: every slash lower end in the svg is a checked point.
+  const xs = [...lineBlush(c.head).matchAll(/M(-?[0-9.]+) 194l6 -10/g)].map(m => Number(m[1]));
+  assert.equal(xs.length, 6);
+  xs.forEach((x, k) => assert.equal(x, Math.round(points[k * 2]![0] * 10) / 10, `slash ${k}`));
+});
+
+test('the blush check fires on the old fixed W - 34 placement at a low jaw', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {...CHARACTERS.a.head, cheek: 90, chin: 90, jaw: 0.25, chinW: 0}} as Character;
+  const face = flatten(faceSegs(c.head));
+  const fixed = blushPoints(c.head.cheek - 34);
+  assert.notEqual(blushOutsideFace(face, fixed), null);
+  for (const e of ['smile', 'laugh']) {
+    const vs = blushViolations(face, fixed, e);
+    assert.equal(vs.length, 1, e);
+    assert.equal(vs[0]?.group, 'head');
+    assert.equal(vs[0]?.code, 'blush-outside-face');
+    assert.equal(vs[0]?.expression, e);
+    assert.match(vs[0]?.message ?? '', /leaves the face \(y=.*: .* > .*\)/, e);
+  }
 });

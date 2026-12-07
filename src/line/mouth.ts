@@ -1,4 +1,4 @@
-import {CX, CY, faceHalfWidth, flatten, n} from '../geometry.ts';
+import {CX, CY, faceHalfWidth, faceSegs, flatten, n} from '../geometry.ts';
 import type {Pt, Seg} from '../geometry.ts';
 import type {Base} from '../params.ts';
 import type {Preset} from '../presets.ts';
@@ -90,8 +90,42 @@ export function mouthOutsideFace(face: Pt[], mouth: {points: Pt[]; tapers: Taper
   return worst;
 }
 
-/** The cheek slashes (ADR 0004 D4): the colored positions, redrawn as short opaque ink strokes. */
-export function lineBlush(W: number): string {
-  return [-1, 1].map(s => [0, 1, 2].map(i =>
-    `<path d="M${n(CX + s * (W - 34) + i * 7 - 8)} ${CY + 54}l6 -10" fill="none" stroke="${LINE_INK}" stroke-width="3" stroke-linecap="round"/>`).join('')).join('');
+/**
+ * The cheek-slash base (pr32-round1 M2): the colored offset `W - 34`, pulled in on narrow faces so the
+ * outermost slash end (base + 12, plus the 1.5 round cap) stays at `hw - 4.5`, inside the `hw - 4` check.
+ */
+export function blushBase(cheek: number, face: Pt[]): number {
+  return Math.min(cheek - 34, faceHalfWidth(face, CY + 54) - 18);
+}
+
+/** The 12 drawn endpoints of the 6 cheek slashes for one base (each slash runs 6 right and 10 up from its lower end). The drawing and the check share these points, so the two never diverge. */
+export function blushPoints(base: number): Pt[] {
+  const pts: Pt[] = [];
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const x0 = CX + s * base + i * 7 - 8;
+    pts.push([x0, CY + 54], [x0 + 6, CY + 44]);
+  }
+  return pts;
+}
+
+/**
+ * The line-art blush-outside-face check on the slash endpoints (pr32-round1 M2): every end, grown by
+ * the 1.5 cap circle, must fit in `faceHalfWidth - 4` at its own height (the B1 per-point form).
+ * Returns the worst end's y with its values, or null when every end fits.
+ */
+export function blushOutsideFace(face: Pt[], points: Pt[]): {y: number; far: number; limit: number} | null {
+  let worst: {y: number; far: number; limit: number} | null = null;
+  for (const [x, y] of points) {
+    const far = Math.abs(x - CX) + 1.5;
+    const limit = faceHalfWidth(face, y) - 4;
+    if (far > limit && (!worst || far - limit > worst.far - worst.limit)) worst = {y, far, limit};
+  }
+  return worst;
+}
+
+/** The cheek slashes (ADR 0004 D4): the colored offsets, redrawn as short opaque ink strokes (the base hugs narrow faces, pr32-round1 M2). */
+export function lineBlush(head: Base['head']): string {
+  const pts = blushPoints(blushBase(head.cheek, flatten(faceSegs(head))));
+  return pts.filter((_, k) => k % 2 === 0).map(([x0, y0]) =>
+    `<path d="M${n(x0)} ${n(y0)}l6 -10" fill="none" stroke="${LINE_INK}" stroke-width="3" stroke-linecap="round"/>`).join('');
 }

@@ -16,7 +16,7 @@ export interface LineFragmentOpts {
   features?: boolean | 'lines';
   /** draw the brows without their paper underlay (a structural negative control: L1 has no hair, so the pixel tests cannot see the underlay) */
   noBrowUnderlay?: boolean;
-  /** override the face paper fill with another color (measurement-only: the pixel negative control lays the dark background under the features) */
+  /** override the face paper fill with another color (measurement-only: the pixel negative control swaps the face paper for a low-contrast color the features fail against) */
   controlFaceFill?: string;
 }
 /** One expression of one character as line art (L1c: face, ears, neck, body, temporary hair, brow paper underlays, eyes, brows, nose, mouth and cheek slashes; the expression changes the eyes, brows, mouth and blush). Layers back to front; the underlays sit below the eyes (like the colored skin-side keyline), so they never erase eye ink. */
@@ -36,7 +36,7 @@ export function lineFragment(chIn: Character, expression: string, opts: LineFrag
   const underlays = bL && bR && !opts.noBrowUnderlay ? bL.underlay + bR.underlay : '';
   const browInks = bL && bR ? bL.svg + bR.svg : '';
   const inner = [tempHairSvg(), bodySvg(), neckSvg(), ears.svg, faceSvg(ch.head, opts.controlFaceFill), underlays, showEyes ? eyes.svg : '', browInks,
-    F ? lineNose(ch.nose) : '', mo ? mo.svg : '', F && !lines && pr.blush ? lineBlush(ch.head.cheek) : ''].join('');
+    F ? lineNose(ch.nose) : '', mo ? mo.svg : '', F && !lines && pr.blush ? lineBlush(ch.head) : ''].join('');
   const fragment = ch.mirror ? `<g transform="translate(300 0) scale(-1 1)">${inner}</g>` : inner;
   return {fragment, top: tempHairTop(), tapers: [...ears.tapers, ...(showEyes ? eyes.tapers : []),
     ...(bL && bR ? [bL.taper, bR.taper] : []), ...(mo ? mo.tapers : [])]};
