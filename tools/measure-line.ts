@@ -114,7 +114,9 @@ async function lineDeterminism(page: Page): Promise<{nodeStable: boolean; chromi
 
 function lineMinWidth(): {minStroke: number; minTaper: number; strokes: number; tapers: number; ok: boolean} {
   const frags = LINE_PEOPLE.flatMap(([, ch]) => LINE_EXPRS.map(e => lineFragment(ch, e)));
-  const strokes = frags.flatMap(f => [...f.fragment.matchAll(/stroke-width="([0-9.]+)"/g)].map(m => Number(m[1])));
+  // The brow ink outline (1.5) is part of the filled lens, measured as a taper (ADR 0004 D6): strip the brow paths before the stroke minimum, so only open lines and other outlines count.
+  const browInk = new RegExp(`<path d="[^"]+" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
+  const strokes = frags.flatMap(f => [...f.fragment.replace(browInk, '').matchAll(/stroke-width="([0-9.]+)"/g)].map(m => Number(m[1])));
   const widths = frags.flatMap(f => f.tapers.flatMap(t => t.widths));
   const minStroke = Math.min(...strokes), minTaper = Math.min(...widths);
   return {minStroke, minTaper, strokes: strokes.length, tapers: widths.length,
@@ -200,7 +202,7 @@ async function lineFeaturePixels(page: Page): Promise<{worst: {id: string; fract
 
 /** The L1c brow-underlay census (ADR 0004 D6): each of the 24 brows (a/b/m x 4 expressions x 2 sides) keeps its same-`d` paper underlay directly below it. Pixels cannot see the underlay (no hair at L1), so it is counted structurally. */
 function lineBrowUnderlay(): {brows: number; underlaid: number} {
-  const re = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="4" stroke-linejoin="round"/><path d="([^"]+)" fill="${LINE_INK}"/>`, 'g');
+  const re = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/><path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
   let brows = 0, underlaid = 0;
   for (const [, ch] of LINE_PEOPLE) for (const e of LINE_EXPRS) {
     const {fragment} = lineFragment(ch, e);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {CHARACTERS, CX, CY, PRESETS} from '../src/index.ts';
+import {CHARACTERS, CX, CY, PRESETS, faceFragment} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
 import {LINE_INK, LINE_PAPER, lineBrow, lineBrows, lineFragment, lineNormalize} from '../src/line/index.ts';
 
@@ -9,15 +9,25 @@ const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a]
 
 /** Paper-underlay + ink-brow pairs: the underlay keeps the brow's `d` and sits directly below it. */
 const underlaidBrows = (fragment: string): string[] => {
-  const re = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="4" stroke-linejoin="round"/><path d="([^"]+)" fill="${LINE_INK}"/>`, 'g');
+  const re = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/><path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
   return [...fragment.matchAll(re)].filter(m => m[1] === m[2]).map(m => m[1] ?? '');
 };
 
-test('every brow keeps its paper underlay (stroke-width 4, same d) directly below it', () => {
+test('every brow keeps its paper underlay (stroke-width 5.5, same d) directly below it', () => {
   for (const [id, ch] of PEOPLE) for (const e of EXPRS) {
     const {fragment} = lineFragment(ch, e);
     assert.equal(underlaidBrows(fragment).length, 2, `${id}/${e}`);
-    assert.equal((fragment.match(/stroke-width="4"/g) ?? []).length, 2, `${id}/${e}: only the two underlays are 4 wide`);
+    assert.equal((fragment.match(/stroke-width="5.5"/g) ?? []).length, 2, `${id}/${e}: only the two underlays are 5.5 wide`);
+  }
+});
+
+test('the line brow d matches the colored brow d to the last character (a/b/m x 4 expressions)', () => {
+  for (const [id, ch] of PEOPLE) for (const e of EXPRS) {
+    const line = underlaidBrows(lineFragment(ch, e).fragment);
+    const colored = faceFragment(ch, e).features.brows.map(b => (b.svg.match(/<path d="([^"]+)"/) ?? [])[1] ?? '');
+    assert.equal(line.length, 2, `${id}/${e}: two line brows`);
+    assert.equal(colored.length, 2, `${id}/${e}: two colored brows`);
+    assert.deepEqual(line, colored, `${id}/${e}: line ${JSON.stringify(line)} vs colored ${JSON.stringify(colored)}`);
   }
 });
 
@@ -38,7 +48,7 @@ test('the surprise brow sits above the neutral brow', () => {
   }
 });
 
-test('brow taper widths stay at or above 2.8 at the brows.thick low end (4)', () => {
+test('brow lens widths plus the 1.5 outline stay at or above 2.8 at the brows.thick low end (4)', () => {
   const c = {...structuredClone(CHARACTERS.a), brows: {...CHARACTERS.a.brows, thick: 4}} as Character;
   const eyeY = CY + c.eyes.y;
   for (const e of EXPRS) for (const s of [-1, 1] as const) {

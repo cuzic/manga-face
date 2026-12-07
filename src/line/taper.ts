@@ -26,8 +26,8 @@ const distToSeg = (p: Pt, a: Pt, b: Pt): number => {
   return Math.sqrt(qx * qx + qy * qy);
 };
 
-/** Shortest distance from a point to an open polyline (Math.sqrt only). */
-const distToPoly = (p: Pt, poly: Pt[]): number => {
+/** Shortest distance from a point to an open polyline (Math.sqrt only). Exported for the brow lens width (ADR 0004 D6): the same cross-distance measure, not a rewrite. */
+export const distToPoly = (p: Pt, poly: Pt[]): number => {
   let best = Infinity;
   for (let i = 0; i + 1 < poly.length; i++) {
     const a = poly[i], b = poly[i + 1];
@@ -37,8 +37,8 @@ const distToPoly = (p: Pt, poly: Pt[]): number => {
   return best;
 };
 
-/** Resamples the polyline to POINTS evenly spaced points by arc length (linear interpolation; Math.sqrt only). */
-const resample = (pts: Pt[]): Pt[] => {
+/** Resamples the polyline to POINTS evenly spaced points by arc length (linear interpolation; Math.sqrt only). Exported for the brow lens width (ADR 0004 D6): the same even sampling, not a rewrite. */
+export const resample = (pts: Pt[]): Pt[] => {
   const first = pts[0];
   if (!first) return [];
   const cum: number[] = [0];
