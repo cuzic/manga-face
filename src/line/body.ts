@@ -5,9 +5,9 @@ import {EAR_W, LINE_INK, LINE_PAPER, OUTLINE_W} from './style.ts';
 import {taper} from './taper.ts';
 import type {TaperReport} from './taper.ts';
 
-/** The face outline, paper-backed with one ink stroke (the cheek-to-chin line is single; the chin follows `head`). */
-export const faceSvg = (head: Base['head']): string =>
-  `<path d="${dOf(faceSegs(head))}" fill="${LINE_PAPER}" stroke="${LINE_INK}" stroke-width="${OUTLINE_W}" stroke-linejoin="round"/>`;
+/** The face outline, paper-backed with one ink stroke (the cheek-to-chin line is single; the chin follows `head`). `fill` overrides the paper for the pixel negative control (measurement-only). */
+export const faceSvg = (head: Base['head'], fill: string = LINE_PAPER): string =>
+  `<path d="${dOf(faceSegs(head))}" fill="${fill}" stroke="${LINE_INK}" stroke-width="${OUTLINE_W}" stroke-linejoin="round"/>`;
 
 /** The ears outside the outline, each with one short inner arc centred on the visible strip (a taper, measured for D6). */
 export function earsSvg(head: Base['head']): {svg: string; tapers: TaperReport[]} {

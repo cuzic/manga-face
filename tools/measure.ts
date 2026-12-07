@@ -208,7 +208,7 @@ async function measure(dir: string, check: boolean) {
       ...judgePixels(features, control, {hairFace, faceNeck}),
     );
 
-    // 5b. line art (ADR 0004 D5): determinism, minimum width, top anchors, invariants, size
+    // 5b. line art (ADR 0004 D5): determinism, minimum width, top anchors, invariants, eye ranges, feature ranges, feature pixels, brow underlay, size
     const line = await lineSection(page);
     Object.assign(stat, line.stats);
     checks.push(...line.checks);
