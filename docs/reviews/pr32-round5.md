@@ -1,12 +1,12 @@
 # PR #32 review (Opus, round 5) — clean-room check (ADR 0004 D2)
 
-Target: feat/line-l1c @ 7e44341
+Target: feat/line-l1c @ 8ab760b (this record is added on top)
 
 ## Conclusion
 The clean-room check of ADR 0004 D2 passes for L1c: no line-art curve copies a trial curve, and every arc-drawn group either sits at least 0.1 from every parameter set fitted in the trials or equals the pre-trial coloured renderer's value (the origin rule). The first L1c brows failed the parameter check and were returned to the coloured renderer's brow (ADR 0004 D2: "基準の描画の値に戻す"). The trial-side details are in the private refs repo's record under the same IDs. converged: yes.
 
 ## Previous round
-Round 4 converged (Blocker 0 / Major 0); its m1 and n1 were fixed in 7e44341 (comments only). This round only adds the clean-room record.
+Round 4 converged (Blocker 0 / Major 0); its m1 and n1 were fixed in 8ab760b (comments only). This round only adds the clean-room record.
 
 ## Clean-room check
 Tools: refs repo @ `18c7eca`. Origin baseline: the coloured renderer at `a6b16db`. Date: 2026-12-07.
