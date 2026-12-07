@@ -10,11 +10,11 @@ import {blushBase, blushIntoMouth, blushSegs, lineMouth, mouthOutsideFace} from 
 /**
  * The line-art ranges: the public RANGES with the head.jaw low end raised to 0.45 (ADR 0004 D3/D5).
  * Below 0.45 the stepped-in cheek slashes (pr32-round3 M1) touch the laugh mouth on the narrowest head:
- * at 0.4, 128/2048 feature combos break with blush-into-mouth (74/90/0.4/0; mouth.w is already 10 and moving
- * the mouth down touches the jaw outline, so the step is taken back and the slash stays ~4.1 from the mouth
- * against a 5.3 limit). At 0.35 the slashes also miss the outline on wide cheeks (96/90/0.35/0 needs 68 of
- * the 60 step-down tries) and the mouth touches the outline. 0.45 is the 0.05-step minimum with 0 breaks in
- * both sweeps.
+ * at jaw 0.4, no mouth.w/mouth.y in range clears the laugh mouth from the slashes on some head
+ * (e.g. head {74, 90, 0.4, 0}: w10 y58 leaves the slash ~4.1 from the mouth against a 5.3 limit, and lower
+ * positions also touch the outline). lineFeatureRanges breaks 128/2048 at 0.4 and 256/2048 at 0.35 (at 0.35
+ * the slashes also miss the outline on wide cheeks: 96/90/0.35/0 needs 68 of the 60 step-down tries, and the
+ * mouth touches the outline). 0.45 is the 0.05-step minimum with 0 breaks in both sweeps.
  * A full literal, not a spread of RANGES: esbuild keeps a top-level spread as a possible side effect,
  * which would trip the tree-shaking check in test/purity.test.ts. test/line-validate.test.ts pins the drift.
  */
@@ -76,9 +76,10 @@ const mouthBad = (c: Base): {outside: boolean; chin: boolean; near: boolean; blu
  * then eyes.gap, then eyes.w, then eyes.y (upwards, so mouth.y >= eyes.y + 28 still holds), then eyes.h,
  * are lowered until every drawn line-eye point over the 4 expressions fits in the face. The eye height is
  * the person's feature, so the position moves before the height is cut (pr30-round2 m1). Then brows.dy moves
- * the brows up until no brow reaches into its eye, and mouth.w narrows (then mouth.y moves up, where the face
- * is wider) until the mouth fits. Unlike the eyes, the mouth narrows before it moves: shrinking the width
- * usually fits without touching the mouth line, and moving up risks mouth-near-eyes, so the position is last.
+ * the brows up until no brow reaches into its eye, and mouth.w narrows (then the mouth moves up (mouth.y
+ * down), where the face is wider) until the mouth fits. Unlike the eyes, the mouth narrows before it moves:
+ * shrinking the width usually fits without touching the mouth line, and moving up risks mouth-near-eyes,
+ * so the position is last.
  * mouth-near-eyes alone never moves the mouth up (that would worsen it): it only narrows, then stops, and so
  * does blush-into-mouth alone (pr32-round3 m1: moving the mouth down to escape the slashes never runs in
  * range, so the step was dropped; narrowing clears every in-range slash touch).

@@ -294,7 +294,7 @@ test('the mouth loop narrows where the drawn mouth misses the outline clearance 
 });
 
 test('pr32-round3 m1: the mouth loop moves a chin-hitting mouth up (w10 y61 -> y59)', () => {
-  // The y-down step runs when mouth.w is already 10 and mouth-outside-face/mouth-reaches-chin fire
+  // The move-up step (mouth.y down) runs when mouth.w is already 10 and mouth-outside-face/mouth-reaches-chin fire
   // without blush-into-mouth: laugh at y61 leaves the outline and reaches the chin, at y60 touches the
   // outline, at y59 clears.
   const c = {...structuredClone(CHARACTERS.a),
