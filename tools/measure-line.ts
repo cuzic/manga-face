@@ -4,9 +4,9 @@
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import type {Page} from 'playwright-chromium';
-import {BOX, CHARACTERS, RANGES, type Character} from '../src/index.ts';
+import {BOX, CHARACTERS, type Character} from '../src/index.ts';
 import {clamp} from '../src/params.ts';
-import {LINE_EXPRS, LINE_INK, LINE_PAPER, MIN_OPEN_W, lineEyeViolations, lineFragment, lineNormalize, lineValidate} from '../src/line/index.ts';
+import {LINE_EXPRS, LINE_INK, LINE_PAPER, LINE_RANGES, MIN_OPEN_W, lineEyeViolations, lineFragment, lineNormalize, lineValidate} from '../src/line/index.ts';
 import {FEATURE_MIN_FRACTION, judgeLinePixels} from './measure-check.ts';
 
 /** The darkest comic background tint (svg-diagram `dist/lib/tokens.js` `PALETTE.amber.soft`, used as `COLOR.warm` by `dist/lib/comic/constants.js` for `bg.tint: 'warm'`; svg-diagram 0.5.0, git dep 7481652). Of the three tints its luminance is lowest (warm #f1e3d3 0.7834, cool #dce9f7 0.8021, plain #ffffff 1.0000), so the line pixel check lays it under the fragment as the dark case. */
@@ -16,7 +16,7 @@ const LINE_PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTE
 /** One fragment ≤ 10 KB (ADR 0001 D7). */
 const FRAGMENT_MAX = 10 * 1024;
 
-/** The L1b invariant grid (ADR 0004 L1b): each head and eye range at its low end, stepped middle and high end (the rest from character a, lashes true and false), plus the narrowest face with the widest eyes and the jawless short-face wide-eye combos. */
+/** The L1b invariant grid (ADR 0004 L1b): each head and eye LINE_RANGES range at its low end, stepped middle and high end (the rest from character a, lashes true and false), plus the narrowest face with the widest eyes and the low-jaw short-face wide-eye combos. */
 export function lineGrid(): Character[] {
   const out: Character[] = [];
   const items: ReadonlyArray<readonly ['head' | 'eyes', string]> = [
@@ -24,7 +24,7 @@ export function lineGrid(): Character[] {
     ['eyes', 'w'], ['eyes', 'h'], ['eyes', 'tilt'], ['eyes', 'iris'], ['eyes', 'y'], ['eyes', 'gap'], ['eyes', 'lidW'],
   ];
   for (const [group, field] of items) {
-    const range = RANGES[`${group}.${field}` as keyof typeof RANGES];
+    const range = LINE_RANGES[`${group}.${field}` as keyof typeof LINE_RANGES];
     const [lo, hi] = range;
     for (const v of [lo, clamp((lo + hi) / 2, range), hi]) for (const lashes of [true, false]) {
       const c = structuredClone(CHARACTERS.a) as Character;
@@ -34,24 +34,24 @@ export function lineGrid(): Character[] {
     }
   }
   const narrow = structuredClone(CHARACTERS.a) as Character;
-  narrow.head.cheek = RANGES['head.cheek'][0];
-  narrow.eyes.w = RANGES['eyes.w'][1];
-  narrow.eyes.gap = RANGES['eyes.gap'][1];
+  narrow.head.cheek = LINE_RANGES['head.cheek'][0];
+  narrow.eyes.w = LINE_RANGES['eyes.w'][1];
+  narrow.eyes.gap = LINE_RANGES['eyes.gap'][1];
   out.push(narrow);
-  // pr30-round1 M1: a jawless short face with tall low eyes (lashes on and off).
+  // pr30-round1 M1: a low-jaw short face with tall low eyes (lashes on and off).
   for (const lashes of [true, false]) {
     const low = structuredClone(CHARACTERS.a) as Character;
-    low.head.jaw = RANGES['head.jaw'][0];
-    low.head.chin = RANGES['head.chin'][0];
-    low.eyes.h = RANGES['eyes.h'][1];
-    low.eyes.y = RANGES['eyes.y'][1];
+    low.head.jaw = LINE_RANGES['head.jaw'][0];
+    low.head.chin = LINE_RANGES['head.chin'][0];
+    low.eyes.h = LINE_RANGES['eyes.h'][1];
+    low.eyes.y = LINE_RANGES['eyes.y'][1];
     low.eyes.lashes = lashes;
     out.push(low);
   }
   return out;
 }
 
-/** The L1b eye-range sweep: head cheek/chin/jaw/chinW ends x eye w/gap/y/tilt/h/iris/lidW ends x lashes (4096 combos), eye invariants after lineNormalize. */
+/** The L1b eye-range sweep: head cheek/chin/jaw/chinW LINE_RANGES ends x eye w/gap/y/tilt/h/iris/lidW ends x lashes (4096 combos), eye invariants after lineNormalize. */
 export function lineEyeRanges(): {combos: number; broken: number; examples: string[]} {
   const headKeys = ['head.cheek', 'head.chin', 'head.jaw', 'head.chinW'] as const;
   const eyeKeys = ['eyes.w', 'eyes.gap', 'eyes.y', 'eyes.tilt', 'eyes.h', 'eyes.iris', 'eyes.lidW'] as const;
@@ -62,7 +62,7 @@ export function lineEyeRanges(): {combos: number; broken: number; examples: stri
     const c = structuredClone(CHARACTERS.a) as Character;
     keys.forEach((k, i) => {
       const [group, field] = k.split('.') as [keyof Character, string];
-      const range = RANGES[k];
+      const range = LINE_RANGES[k];
       (c[group] as Record<string, number>)[field] = (m >> i) & 1 ? range[1] : range[0];
     });
     c.eyes.lashes = lashes;
@@ -76,7 +76,7 @@ export function lineEyeRanges(): {combos: number; broken: number; examples: stri
   return {combos, broken, examples};
 }
 
-/** The L1c feature-range sweep (ADR 0004 L1c): head cheek/chin/jaw/chinW ends x eyes h/y/tilt ends x brows thick/dy ends x mouth w/y ends (2048 combos, the rest from character a, lashes true), lineValidate after lineNormalize. */
+/** The L1c feature-range sweep (ADR 0004 L1c): head cheek/chin/jaw/chinW LINE_RANGES ends x eyes h/y/tilt ends x brows thick/dy ends x mouth w/y ends (2048 combos, the rest from character a, lashes true), lineValidate after lineNormalize. */
 export function lineFeatureRanges(): {combos: number; broken: number; examples: string[]} {
   const keys = ['head.cheek', 'head.chin', 'head.jaw', 'head.chinW', 'eyes.h', 'eyes.y', 'eyes.tilt', 'brows.thick', 'brows.dy', 'mouth.w', 'mouth.y'] as const;
   const examples: string[] = [];
@@ -85,7 +85,7 @@ export function lineFeatureRanges(): {combos: number; broken: number; examples: 
     const c = structuredClone(CHARACTERS.a) as Character;
     keys.forEach((k, i) => {
       const [group, field] = k.split('.') as [keyof Character, string];
-      const range = RANGES[k];
+      const range = LINE_RANGES[k];
       (c[group] as Record<string, number>)[field] = (m >> i) & 1 ? range[1] : range[0];
     });
     c.eyes.lashes = true;

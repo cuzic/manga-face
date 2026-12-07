@@ -3,15 +3,19 @@ import {test} from 'node:test';
 import {CHARACTERS, CX, CY, PRESETS} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
 import {faceHalfWidth, faceSegs, flatten} from '../src/geometry.ts';
-import {LINE_EXPRS, LINE_GRAY, LINE_INK, LINE_PAPER, lineFragment, lineMouth, lineNormalize, lineValidate} from '../src/line/index.ts';
+import {LINE_EXPRS, LINE_GRAY, LINE_INK, LINE_PAPER, LINE_RANGES, lineFragment, lineMouth, lineNormalize, lineValidate} from '../src/line/index.ts';
 
 const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
 
-test('issue #26: head.jaw = 0 on character a validates empty on the 4 line expressions, and the drawn mouth box fits in the face', () => {
+test('issue #26: head.jaw = 0 on character a reports only the head.jaw range, and normalizing to the jaw low end fits the drawn mouth in the face', () => {
   const c = {...structuredClone(CHARACTERS.a), head: {...CHARACTERS.a.head, jaw: 0}} as Character;
-  assert.deepEqual(lineValidate(c), [], JSON.stringify(lineValidate(c)));
-  // The mouth check itself bites: the drawn mouth box (not a hand-written box) fits in CX +/- (faceHalfWidth - 6).
+  // (a) lineValidate reports the head.jaw range only (no mouth violations).
+  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.25..1'}]);
+  // (b) lineNormalize lifts the jaw to the Q1 low end, and the drawn mouth box (not a hand-written box)
+  // fits in CX +/- (faceHalfWidth - 6) on all 4 expressions.
   const norm = lineNormalize(c);
+  assert.equal(norm.head.jaw, LINE_RANGES['head.jaw'][0]);
+  assert.equal(norm.head.jaw, 0.25);
   const face = flatten(faceSegs(norm.head));
   for (const e of LINE_EXPRS) {
     const mo = lineMouth(PRESETS[e]!.mouth, norm.mouth.w, CY + norm.mouth.y, 'mo');

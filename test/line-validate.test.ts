@@ -9,7 +9,7 @@ import {LINE_RANGES, eyeOutsideFace, eyesTouch, lineBrowViolations, lineEyeViola
 import type {LineEyeBox} from '../src/line/index.ts';
 import {lineGrid} from '../tools/measure-line.ts';
 
-test('the head and eye grid (low, stepped middle, high, lashes on and off) + the narrowest face + jawless short-face wide-eye combos x 4 expressions has no line violations', () => {
+test('the head and eye grid (low, stepped middle, high, lashes on and off) + the narrowest face + low-jaw short-face wide-eye combos x 4 expressions has no line violations', () => {
   const grid = lineGrid();
   assert.equal(grid.length, 11 * 3 * 2 + 1 + 2);
   for (const c of grid) assert.deepEqual(lineValidate(c), [], `${JSON.stringify(c.head)} ${JSON.stringify(c.eyes)}`);
@@ -23,18 +23,18 @@ test('pr30-round2 m1: lineNormalize leaves the built-in eyes untouched', () => {
 
 test('pr30-round3 m1: lineNormalize moves eyes.y up before cutting eyes.h', () => {
   const c = {...structuredClone(CHARACTERS.a),
-    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0, chinW: 0},
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.25, chinW: 0},
     eyes: {...CHARACTERS.a.eyes, w: 18, h: 26, tilt: -8, iris: 0.6, y: 28, gap: 36, lashes: true, lidW: 4.5}} as Character;
   const norm = lineNormalize(structuredClone(c));
   assert.equal(norm.eyes.h, 26);
   assert.ok(norm.eyes.y < 28, `eyes.y did not move up: ${norm.eyes.y}`);
-  assert.equal(norm.eyes.y, 20);
+  assert.equal(norm.eyes.y, 25);
   assert.deepEqual(lineValidate(structuredClone(c)), []);
 });
 
 test('pr30-round1 M1: the repro combo fires without normalize and clears with it', () => {
   const c = {...structuredClone(CHARACTERS.a),
-    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0, chinW: 16},
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.25, chinW: 16},
     eyes: {...CHARACTERS.a.eyes, w: 18, h: 26, tilt: 3, iris: 0.8, y: 28, gap: 46, lashes: false, lidW: 5.5}} as Character;
   const face = flatten(faceSegs(c.head));
   const fired = ['neutral', 'smile', 'laugh', 'surprise'].filter(expression =>
@@ -56,9 +56,16 @@ test('eye-outside-face clears exactly at the limit and fires 0.1 past it (pr30-r
   assert.ok(w !== null && w.far > limit + 0.1, `the worst point is not reported: ${JSON.stringify(w)}`);
 });
 
-test('head.jaw = 0 on character a has no line violations (issue #26; the L1c mouth is drawn)', () => {
+test('head.jaw = 0 on character a reports only the head.jaw range (issue #26; the line jaw starts at 0.25)', () => {
   const c = {...structuredClone(CHARACTERS.a), head: {...CHARACTERS.a.head, jaw: 0}} as Character;
-  assert.deepEqual(lineValidate(c), [], JSON.stringify(lineValidate(c)));
+  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.25..1'}]);
+});
+
+test('LINE_RANGES is the public RANGES with only the head.jaw low end raised to 0.25 (the Q1 sweep minimum)', () => {
+  for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
+    if (key === 'head.jaw') assert.deepEqual(LINE_RANGES[key], [0.25, 1, 0.05]);
+    else assert.deepEqual(LINE_RANGES[key], RANGES[key], key);
+  }
 });
 
 test('one step outside eyes.w still reports range (range stays for every group)', () => {
@@ -187,19 +194,19 @@ test('brow-into-eye clears exactly at the eye top + 1 (the +1 matches the public
 
 test('the wide-face feature corners (mouth.w, mouth.y, eyes.y ends on an otherwise all-high character) validate empty', () => {
   // A fast subset of the 2048-combo lineFeatureRanges sweep (the full sweep runs in `pnpm measure`):
-  // 2 x 2 x 2 = 8 combos. Narrow-face corners break on mouth-outside-face (see the issue-#26 open question).
+  // 2 x 2 x 2 = 8 combos, combined from the LINE_RANGES ends like the sweep.
   const base = structuredClone(CHARACTERS.a) as Character;
-  base.head.cheek = RANGES['head.cheek'][1];
-  base.head.chin = RANGES['head.chin'][1];
-  base.head.jaw = RANGES['head.jaw'][1];
-  base.head.chinW = RANGES['head.chinW'][1];
-  base.eyes.h = RANGES['eyes.h'][1];
-  base.eyes.tilt = RANGES['eyes.tilt'][1];
-  base.brows.thick = RANGES['brows.thick'][1];
-  base.brows.dy = RANGES['brows.dy'][1];
-  for (const w of [RANGES['mouth.w'][0], RANGES['mouth.w'][1]]) {
-    for (const y of [RANGES['mouth.y'][0], RANGES['mouth.y'][1]]) {
-      for (const ey of [RANGES['eyes.y'][0], RANGES['eyes.y'][1]]) {
+  base.head.cheek = LINE_RANGES['head.cheek'][1];
+  base.head.chin = LINE_RANGES['head.chin'][1];
+  base.head.jaw = LINE_RANGES['head.jaw'][1];
+  base.head.chinW = LINE_RANGES['head.chinW'][1];
+  base.eyes.h = LINE_RANGES['eyes.h'][1];
+  base.eyes.tilt = LINE_RANGES['eyes.tilt'][1];
+  base.brows.thick = LINE_RANGES['brows.thick'][1];
+  base.brows.dy = LINE_RANGES['brows.dy'][1];
+  for (const w of [LINE_RANGES['mouth.w'][0], LINE_RANGES['mouth.w'][1]]) {
+    for (const y of [LINE_RANGES['mouth.y'][0], LINE_RANGES['mouth.y'][1]]) {
+      for (const ey of [LINE_RANGES['eyes.y'][0], LINE_RANGES['eyes.y'][1]]) {
         const c = structuredClone(base);
         c.mouth.w = w; c.mouth.y = y; c.eyes.y = ey;
         assert.deepEqual(lineValidate(c), [], `mouth.w=${w} mouth.y=${y} eyes.y=${ey}: ${JSON.stringify(lineValidate(c))}`);

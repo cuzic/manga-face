@@ -1,14 +1,24 @@
 import {CX, CY, faceHalfWidth, faceSegs, flatten} from '../geometry.ts';
 import type {Base} from '../params.ts';
-import {RANGES, normalizeWithRanges} from '../params.ts';
+import {normalizeWithRanges} from '../params.ts';
 import type {ParameterRanges} from '../params.ts';
 import {PRESETS} from '../presets.ts';
 import {lineBrows} from './brows.ts';
 import {eyeOutsideFace, lineEyes} from './eyes.ts';
 import {lineMouth} from './mouth.ts';
 
-/** The line-art ranges: the public RANGES with only the line-narrowed entries overridden (ADR 0004 D3/D5). L1b narrows nothing (the 4096-combo sweep passes), so this is a plain alias; a spread here would trip the tree-shaking check. */
-export const LINE_RANGES: ParameterRanges = RANGES;
+/**
+ * The line-art ranges: the public RANGES with the head.jaw low end raised to 0.25 (ADR 0004 D3/D5).
+ * Below 0.25 the face narrows to a half-width-4..7 strip before the chin and no mouth fits (issue #26 Q1).
+ * A full literal, not a spread of RANGES: esbuild keeps a top-level spread as a possible side effect,
+ * which would trip the tree-shaking check in test/purity.test.ts. test/line-validate.test.ts pins the drift.
+ */
+export const LINE_RANGES = {
+  'head.cheek': [74, 96, 2], 'head.chin': [90, 98, 1], 'head.jaw': [0.25, 1, 0.05], 'head.chinW': [0, 16, 2],
+  'eyes.w': [18, 28, 1], 'eyes.h': [13, 26, 1], 'eyes.tilt': [-8, 10, 1], 'eyes.iris': [0.6, 1.2, 0.05], 'eyes.y': [14, 28, 1], 'eyes.gap': [36, 48, 1], 'eyes.lidW': [4.5, 7.5, 0.5],
+  'brows.thick': [4, 9, 0.5], 'brows.dy': [-20, 8, 1], 'mouth.w': [10, 48, 1], 'mouth.y': [58, 70, 1],
+  'hair.strands': [1, 9, 1], 'hair.parting': [-1, 1, 0.25], 'hair.sideLen': [16, 40, 2],
+} as const satisfies ParameterRanges;
 
 /** The L1 expressions the line renderer draws. */
 export const LINE_EXPRS = ['neutral', 'smile', 'laugh', 'surprise'] as const;
@@ -39,16 +49,19 @@ const browOverflow = (c: Base): number => {
   return over;
 };
 
-/** Whether any of the 4 expressions puts the drawn mouth box outside the face or onto the chin (the same two box checks the validator uses). */
-const mouthBad = (c: Base): boolean => {
+/** Which mouth-fit problems any of the 4 expressions has (the same three box checks the validator uses: outside the face, onto the chin, too close to the eyes). */
+const mouthBad = (c: Base): {outside: boolean; chin: boolean; near: boolean} => {
   const poly = flatten(faceSegs(c.head));
   const hwM = faceHalfWidth(poly, CY + c.mouth.y);
+  const eyeY = CY + c.eyes.y;
+  const bad = {outside: false, chin: false, near: false};
   for (const expression of LINE_EXPRS) {
     const mo = lineMouth(PRESETS[expression]?.mouth ?? {kind: 'flat'}, c.mouth.w, CY + c.mouth.y, 'mo');
-    if (mo.left < CX - hwM + 6 || mo.right > CX + hwM - 6) return true;
-    if (mo.bottom > CY + c.head.chin - 4) return true;
+    if (mo.left < CX - hwM + 6 || mo.right > CX + hwM - 6) bad.outside = true;
+    if (mo.bottom > CY + c.head.chin - 4) bad.chin = true;
+    if (mo.top < eyeY + 20) bad.near = true;
   }
-  return false;
+  return bad;
 };
 
 /**
@@ -59,6 +72,7 @@ const mouthBad = (c: Base): boolean => {
  * the brows up until no brow reaches into its eye, and mouth.w narrows (then mouth.y moves up, where the face
  * is wider) until the mouth fits. Unlike the eyes, the mouth narrows before it moves: shrinking the width
  * usually fits without touching the mouth line, and moving up risks mouth-near-eyes, so the position is last.
+ * mouth-near-eyes alone never moves the mouth up (that would worsen it): it only narrows, then stops.
  */
 export function lineNormalize<T extends Base>(ch: T): T {
   const c = normalizeWithRanges(ch, LINE_RANGES);
@@ -80,9 +94,11 @@ export function lineNormalize<T extends Base>(ch: T): T {
   }
   const [, , mouthWSt] = LINE_RANGES['mouth.w'];
   const [, , mouthYSt] = LINE_RANGES['mouth.y'];
-  for (let guard = 0; guard < 100 && mouthBad(c); guard++) {
+  for (let guard = 0; guard < 100; guard++) {
+    const bad = mouthBad(c);
+    if (!bad.outside && !bad.chin && !bad.near) break;
     if (c.mouth.w > LINE_RANGES['mouth.w'][0]) c.mouth.w = Math.round((c.mouth.w - mouthWSt) * 1e6) / 1e6;
-    else if (c.mouth.y > Math.max(LINE_RANGES['mouth.y'][0], c.eyes.y + 28)) c.mouth.y = Math.round((c.mouth.y - mouthYSt) * 1e6) / 1e6;
+    else if ((bad.outside || bad.chin) && c.mouth.y > Math.max(LINE_RANGES['mouth.y'][0], c.eyes.y + 28)) c.mouth.y = Math.round((c.mouth.y - mouthYSt) * 1e6) / 1e6;
     else break;
   }
   return c;
