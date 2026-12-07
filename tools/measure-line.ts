@@ -6,7 +6,7 @@ import path from 'node:path';
 import type {Page} from 'playwright-chromium';
 import {BOX, CHARACTERS, type Character} from '../src/index.ts';
 import {clamp} from '../src/params.ts';
-import {LINE_EXPRS, LINE_INK, LINE_PAPER, LINE_RANGES, MIN_OPEN_W, lineEyeViolations, lineFragment, lineNormalize, lineValidate} from '../src/line/index.ts';
+import {LINE_EXPRS, LINE_INK, LINE_PAPER, LINE_RANGES, MIN_OPEN_W, lineEyeViolations, lineEyes, lineFragment, lineNormalize, lineValidate} from '../src/line/index.ts';
 import {FEATURE_MIN_FRACTION, judgeLinePixels} from './measure-check.ts';
 
 /** The darkest comic background tint (svg-diagram `dist/lib/tokens.js` `PALETTE.amber.soft`, used as `COLOR.warm` by `dist/lib/comic/constants.js` for `bg.tint: 'warm'`; svg-diagram 0.5.0, git dep 7481652). Of the three tints its luminance is lowest (warm #f1e3d3 0.7834, cool #dce9f7 0.8021, plain #ffffff 1.0000), so the line pixel check lays it under the fragment as the dark case. */
@@ -212,8 +212,8 @@ function lineBrowUnderlay(): {brows: number; underlaid: number} {
     brows += 2;
     const unders = [...fragment.matchAll(underRe)].map(m => ({d: m[1] ?? '', idx: m.index ?? -1}));
     const inks = [...fragment.matchAll(browRe)].map(m => ({d: m[1] ?? '', idx: m.index ?? -1}));
-    const eyeIdx = fragment.indexOf('<clipPath id="el">');
-    underlaid += inks.filter(b => unders.some(u => u.d === b.d && u.idx < b.idx && (eyeIdx < 0 || u.idx < eyeIdx))).length;
+    const eyeIdx = fragment.indexOf(lineEyes(lineNormalize(ch), e).svg);
+    underlaid += inks.filter(b => unders.some(u => u.d === b.d && u.idx < eyeIdx && eyeIdx < b.idx)).length;
   }
   return {brows, underlaid};
 }

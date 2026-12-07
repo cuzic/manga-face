@@ -3,24 +3,45 @@ import {test} from 'node:test';
 import {CHARACTERS, CX, CY, PRESETS} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
 import {faceSegs, flatten} from '../src/geometry.ts';
-import {LINE_EXPRS, LINE_GRAY, LINE_INK, LINE_PAPER, LINE_RANGES, blushBase, blushOutsideFace, blushPoints, blushViolations, lineBlush, lineBlushViolations, lineFragment, lineMouth, lineNormalize, lineValidate, mouthOutsideFace} from '../src/line/index.ts';
+import type {Pt} from '../src/geometry.ts';
+import {LINE_EXPRS, LINE_GRAY, LINE_INK, LINE_PAPER, LINE_RANGES, OUTLINE_W, blushBase, blushOutsideFace, blushPoints, blushViolations, lineBlush, lineBlushMouthViolations, lineBlushViolations, lineEyes, lineFragment, lineMouth, lineNormalize, lineValidate, mouthOutsideFace} from '../src/line/index.ts';
 
 const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
 
 test('issue #26: head.jaw = 0 on character a reports only the head.jaw range, and normalizing to the jaw low end fits the drawn mouth in the face', () => {
   const c = {...structuredClone(CHARACTERS.a), head: {...CHARACTERS.a.head, jaw: 0}} as Character;
   // (a) lineValidate reports the head.jaw range only (no mouth violations).
-  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.35..1'}]);
-  // (b) lineNormalize lifts the jaw to the low end, and every drawn mouth point (per-point, like the validator)
+  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.65..1'}]);
+  // (b) lineNormalize lifts the jaw to the low end, and every drawn mouth point (normal clearance, like the validator)
   // fits in the face on all 4 expressions.
   const norm = lineNormalize(c);
   assert.equal(norm.head.jaw, LINE_RANGES['head.jaw'][0]);
-  assert.equal(norm.head.jaw, 0.35);
+  assert.equal(norm.head.jaw, 0.65);
   const face = flatten(faceSegs(norm.head));
   for (const e of LINE_EXPRS) {
     const mo = lineMouth(PRESETS[e]!.mouth, norm.mouth.w, CY + norm.mouth.y, 'mo');
     assert.equal(mouthOutsideFace(face, mo), null, `${e}: ${JSON.stringify(mouthOutsideFace(face, mo))}`);
   }
+});
+
+test('outline clearance passes exactly at the limit and fires 0.2 inside (pr32-round2 M1)', () => {
+  const face: Pt[] = [[100, 100], [200, 100], [200, 200], [100, 200]];
+  const smile = lineMouth(PRESETS['smile']!.mouth, 16, CY + 64, 'mo');
+  const laugh = lineMouth(PRESETS['laugh']!.mouth, 16, CY + 64, 'mo');
+  // taper mouth (r 0): the limit is OUTLINE_W/2 + 2
+  assert.equal(mouthOutsideFace(face, {...smile, points: [[150, 100 + OUTLINE_W / 2 + 2]]}), null);
+  assert.notEqual(mouthOutsideFace(face, {...smile, points: [[150, 100 + OUTLINE_W / 2 + 2 - 0.2]]}), null);
+  // closed mouth (r 1.8): the limit is OUTLINE_W/2 + 2 + 1.8
+  assert.equal(mouthOutsideFace(face, {...laugh, points: [[150, 100 + OUTLINE_W / 2 + 2 + 1.8]]}), null);
+  assert.notEqual(mouthOutsideFace(face, {...laugh, points: [[150, 100 + OUTLINE_W / 2 + 2 + 1.8 - 0.2]]}), null);
+  // blush ends (r 1.5): the limit is OUTLINE_W/2 + 2 + 1.5
+  assert.equal(blushOutsideFace(face, [[150, 100 + OUTLINE_W / 2 + 2 + 1.5]]), null);
+  assert.notEqual(blushOutsideFace(face, [[150, 100 + OUTLINE_W / 2 + 2 + 1.5 - 0.2]]), null);
+  // inside the outline but too close reports touching; outside reports leaving whatever the distance
+  const touching = mouthOutsideFace(face, {...smile, points: [[150, 100 + OUTLINE_W / 2 + 2 - 0.2]]});
+  assert.equal(touching?.outside, false);
+  const leaving = mouthOutsideFace(face, {...smile, points: [[150, 99]]});
+  assert.equal(leaving?.outside, true);
 });
 
 test('neutral draws one unfilled mouth taper', () => {
@@ -112,18 +133,22 @@ test('the cheeks draw 6 slashes on smile and laugh, none on neutral and surprise
   assert.ok(tapers.length > 0);
 });
 
-test('layers read brow underlay, eyes, brow, nose, mouth, blush', () => {
-  const {fragment} = lineFragment(CHARACTERS.a, 'smile');
-  const unders = [...fragment.matchAll(/stroke-width="5\.5"/g)].map(m => m.index ?? -1);
-  const iEye = fragment.indexOf('<clipPath id="el">');
-  const iBrow = fragment.indexOf('stroke-width="1.5"');
-  const iNose = fragment.indexOf('stroke-width="3.2"');
-  const iMouth = fragment.indexOf(`fill="${LINE_INK}"`, iNose);
-  const iBlush = fragment.indexOf('l6 -10');
-  assert.equal(unders.length, 2);
-  const [u1, u2] = unders as [number, number];
-  assert.ok(u1 >= 0 && u2 > u1 && iEye > u2 && iBrow > iEye && iNose > iBrow && iMouth > iNose && iBlush > iMouth,
-    `${u1} ${u2} ${iEye} ${iBrow} ${iNose} ${iMouth} ${iBlush}`);
+test('layers read brow underlay, eyes, brow, nose, mouth, blush (all 4 expressions, laugh included)', () => {
+  for (const e of LINE_EXPRS) {
+    const {fragment} = lineFragment(CHARACTERS.a, e);
+    const unders = [...fragment.matchAll(/stroke-width="5\.5"/g)].map(m => m.index ?? -1);
+    const iEye = fragment.indexOf(lineEyes(lineNormalize(CHARACTERS.a), e).svg);
+    const iBrow = fragment.indexOf('stroke-width="1.5"');
+    const iNose = fragment.indexOf('stroke-width="3.2"');
+    const iMouth = fragment.indexOf(`fill="${LINE_INK}"`, iNose);
+    const iBlush = fragment.indexOf('l6 -10');
+    assert.equal(unders.length, 2, e);
+    const [u1, u2] = unders as [number, number];
+    assert.ok(u1 >= 0 && u2 > u1 && iEye > u2 && iBrow > iEye && iNose > iBrow && iMouth > iNose,
+      `${e}: ${u1} ${u2} ${iEye} ${iBrow} ${iNose} ${iMouth}`);
+    if (PRESETS[e]?.blush) assert.ok(iBlush > iMouth, `${e}: blush at ${iBlush}`);
+    else assert.equal(iBlush, -1, `${e}: no blush`);
+  }
 });
 
 test("the laugh arcs stay in lines mode while the open eyes leave (ADR 0004 D6's line features)", () => {
@@ -147,9 +172,21 @@ test('the blush base leaves a, b and m where the colored blush sits (W - 34)', (
   }
 });
 
-test('pr32-round1 M2: on the low-jaw repro every slash end stays in the face', () => {
+test('pr32-round2 M2: the laugh mouth corners cutting into the slashes fire without normalize and clear with it', () => {
   const c = {...structuredClone(CHARACTERS.a),
-    head: {...CHARACTERS.a.head, cheek: 90, chin: 90, jaw: 0.25, chinW: 0}} as Character;
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.35, chinW: 8},
+    mouth: {...CHARACTERS.a.mouth, w: 29, y: 58}} as Character;
+  const vs = lineBlushMouthViolations(c, ['laugh']);
+  assert.ok(vs.some(v => v.code === 'blush-into-mouth' && v.group === 'mouth'), JSON.stringify(vs));
+  const validated = lineValidate(structuredClone(c));
+  assert.ok(!validated.some(v => v.code === 'blush-into-mouth'), JSON.stringify(validated));
+});
+
+test('pr32-round1 M2: on the low-jaw repro every slash end stays in the face', () => {
+  // blush-outside-face is a guard: in-range input never fires it through lineValidate (the sweep
+  // is 0), so these tests feed geometry to the check directly instead of normalizing.
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {...CHARACTERS.a.head, cheek: 90, chin: 90, jaw: 0.65, chinW: 0}} as Character;
   const face = flatten(faceSegs(c.head));
   const base = blushBase(c.head.cheek, face);
   assert.ok(base < c.head.cheek - 34, `the base hugs the narrow face: ${base}`);
@@ -175,6 +212,6 @@ test('the blush check fires on the old fixed W - 34 placement at a low jaw', () 
     assert.equal(vs[0]?.group, 'head');
     assert.equal(vs[0]?.code, 'blush-outside-face');
     assert.equal(vs[0]?.expression, e);
-    assert.match(vs[0]?.message ?? '', /leaves the face \(y=.*: .* > .*\)/, e);
+    assert.match(vs[0]?.message ?? '', /(leaves the face|touches the face outline) \(x=.* y=.*: .*\)/, e);
   }
 });

@@ -2,12 +2,18 @@ import {CX, CY, faceHalfWidth, faceSegs, flatten, n} from '../geometry.ts';
 import type {Pt, Seg} from '../geometry.ts';
 import type {Base} from '../params.ts';
 import type {Preset} from '../presets.ts';
-import {LINE_GRAY, LINE_INK} from './style.ts';
-import {taper} from './taper.ts';
+import {LINE_GRAY, LINE_INK, OUTLINE_W} from './style.ts';
+import {distToPoly, taper} from './taper.ts';
 import type {TaperReport} from './taper.ts';
 
 /** Half the closed-mouth outline width: the flattened curve points grow by this on every side. */
 const OUTLINE_HALF = 1.8;
+/** The paper kept between the face outline stroke and a feature's ink (pr32-round2 M1: about 0.7 px on stage). */
+const PAPER_GAP = 2;
+/** The cheek-slash ink radius past each slash end (the slashes are 3-wide strokes with round caps). */
+const BLUSH_R = 1.5;
+/** The clearance comparison tolerance: a point exactly at the limit lands within 1 ulp of it in floating point. */
+const EPS = 1e-9;
 
 /** The short shadow line of a nose (ADR 0004 D2): the colored `noseSvg` shapes as a plain ink stroke (no paper underlay: paper face below). */
 export function lineNose(nose: Base['nose']): string {
@@ -71,23 +77,56 @@ export function lineMouth(m: Preset['mouth'], baseW: number, y: number, id: stri
   throw new Error(`lineMouth: ${m.kind} mouths are drawn at L3; L1c draws flat, smile, open and o mouths only`);
 }
 
+/** One drawn point's clearance to the face outline: its position, its shortest distance to the outline centreline, the required limit, and whether it sits outside the outline. */
+export interface OutlineClearance {x: number; y: number; dist: number; limit: number; outside: boolean}
+
+/** True when the point sits inside the closed outline (ray casting, arithmetic only; points on the edge count as inside). */
+const insideOutline = (poly: Pt[], p: Pt): boolean => {
+  let inside = false;
+  for (let i = 0; i < poly.length; i++) {
+    // biome-ignore lint/style/noNonNullAssertion: The loop bounds and wraparound keep both indices within the polyline.
+    const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
+    if ((a[1] > p[1]) !== (b[1] > p[1])) {
+      const x = a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]);
+      if (p[0] < x) inside = !inside;
+    }
+  }
+  return inside;
+};
+
 /**
- * The line-art mouth-outside-face check on one mouth's drawn points (pr32-round1 B1): every
- * point must fit in `faceHalfWidth - 4` at its own height, like `eyeOutsideFace` for the eyes.
- * Taper mouths (flat, smile) check the taper outline points as drawn; closed mouths (open, o)
- * grow each flattened point by half the outline (1.8) outward. A y outside the face outline's
- * vertical span reads half width 0, so it always fails. Returns the worst point's y with its
- * values, or null when every point fits.
+ * The normal-direction clearance of drawn points to the face outline (pr32-round2 M1): every point
+ * must sit inside the outline and keep `OUTLINE_W / 2 + 2 + r` from its centreline (half the outline
+ * stroke, then paper, then the ink still painted past the point). `r` is 0 for taper outline points
+ * (already the ink edge), half the stroke for flattened closed curves, the cap radius for slash ends.
+ * A horizontal margin shrinks where the jaw slopes; the perpendicular distance does not. Returns the
+ * worst point (an outside point first, else the smallest clearance), or null when every point clears.
  */
-export function mouthOutsideFace(face: Pt[], mouth: {points: Pt[]; tapers: TaperReport[]}): {y: number; far: number; limit: number} | null {
-  const extra = mouth.tapers.length > 0 ? 0 : OUTLINE_HALF;
-  let worst: {y: number; far: number; limit: number} | null = null;
-  for (const [x, y] of mouth.points) {
-    const far = Math.abs(x - CX) + extra;
-    const limit = faceHalfWidth(face, y) - 4;
-    if (far > limit && (!worst || far - limit > worst.far - worst.limit)) worst = {y, far, limit};
+export function outlineClearance(face: Pt[], points: Pt[], r: number): OutlineClearance | null {
+  const limit = OUTLINE_W / 2 + PAPER_GAP + r;
+  // biome-ignore lint/style/noNonNullAssertion: The flattened face outline always holds points.
+  const closed: Pt[] = face.length > 0 ? [...face, face[0]!] : [];
+  let worst: OutlineClearance | null = null;
+  for (const [x, y] of points) {
+    const dist = distToPoly([x, y], closed);
+    const outside = !insideOutline(face, [x, y]);
+    if (outside || dist + EPS < limit) {
+      const v = {x, y, dist, limit, outside};
+      if (!worst || (v.outside && !worst.outside)
+        || (v.outside === worst.outside && dist - limit < worst.dist - worst.limit)) worst = v;
+    }
   }
   return worst;
+}
+
+/**
+ * The line-art mouth-outside-face check on one mouth's drawn points (pr32-round2 M1): every point
+ * clears the face outline in the normal direction (the shared `outlineClearance`). Taper mouths
+ * (flat, smile) check the taper outline points as drawn (`r` 0); closed mouths (open, o) grow each
+ * flattened point by half the outline (1.8). Returns the worst point, or null when every point fits.
+ */
+export function mouthOutsideFace(face: Pt[], mouth: {points: Pt[]; tapers: TaperReport[]}): OutlineClearance | null {
+  return outlineClearance(face, mouth.points, mouth.tapers.length > 0 ? 0 : OUTLINE_HALF);
 }
 
 /**
@@ -109,17 +148,43 @@ export function blushPoints(base: number): Pt[] {
 }
 
 /**
- * The line-art blush-outside-face check on the slash endpoints (pr32-round1 M2): every end, grown by
- * the 1.5 cap circle, must fit in `faceHalfWidth - 4` at its own height (the B1 per-point form).
- * Returns the worst end's y with its values, or null when every end fits.
+ * The line-art blush-outside-face check on the slash endpoints (pr32-round2 M1): every end clears the
+ * face outline in the normal direction (the shared `outlineClearance`, `r` the 1.5 cap circle).
+ * Returns the worst end, or null when every end fits.
  */
-export function blushOutsideFace(face: Pt[], points: Pt[]): {y: number; far: number; limit: number} | null {
-  let worst: {y: number; far: number; limit: number} | null = null;
-  for (const [x, y] of points) {
-    const far = Math.abs(x - CX) + 1.5;
-    const limit = faceHalfWidth(face, y) - 4;
-    if (far > limit && (!worst || far - limit > worst.far - worst.limit)) worst = {y, far, limit};
+export function blushOutsideFace(face: Pt[], points: Pt[]): OutlineClearance | null {
+  return outlineClearance(face, points, BLUSH_R);
+}
+
+/** The 6 cheek-slash segments for one base, paired from the drawn endpoints (the drawing and the checks share the points, so the three never diverge). Slashes 0-2 sit left of the mouth, 3-5 right of it. */
+export function blushSegs(base: number): Array<[Pt, Pt]> {
+  const pts = blushPoints(base);
+  const segs: Array<[Pt, Pt]> = [];
+  for (let k = 0; k + 1 < pts.length; k += 2) {
+    // biome-ignore lint/style/noNonNullAssertion: blushPoints always emits 12 endpoints, paired per slash.
+    segs.push([pts[k]!, pts[k + 1]!]);
   }
+  return segs;
+}
+
+/** One slash segment's clearance to the drawn mouth: the segment index, the shortest distance, and the required limit. */
+export interface BlushMouthClearance {slash: number; dist: number; limit: number}
+
+/**
+ * The line-art blush-into-mouth check (pr32-round2 M2): every slash segment keeps `1.5 + 2 + r`
+ * from every drawn mouth point (the slash ink radius, then paper, then the mouth ink still painted
+ * past the point: 0 for taper outlines, half the outline for flattened closed curves). Returns the
+ * worst segment, or null when every segment clears. The caller checks the blush expressions only.
+ */
+export function blushIntoMouth(segs: Array<readonly [Pt, Pt]>, mouth: {points: Pt[]; tapers: TaperReport[]}): BlushMouthClearance | null {
+  const limit = BLUSH_R + PAPER_GAP + (mouth.tapers.length > 0 ? 0 : OUTLINE_HALF);
+  let worst: BlushMouthClearance | null = null;
+  segs.forEach(([a, b], slash) => {
+    for (const p of mouth.points) {
+      const dist = distToPoly(p, [a, b]);
+      if (dist + EPS < limit && (!worst || dist < worst.dist)) worst = {slash, dist, limit};
+    }
+  });
   return worst;
 }
 

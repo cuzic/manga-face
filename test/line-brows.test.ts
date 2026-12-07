@@ -2,25 +2,27 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {CHARACTERS, CX, CY, PRESETS, faceFragment} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
-import {LINE_INK, LINE_PAPER, lineBrow, lineBrows, lineFragment, lineNormalize} from '../src/line/index.ts';
+import {LINE_INK, LINE_PAPER, lineBrow, lineBrows, lineEyes, lineFragment, lineNormalize} from '../src/line/index.ts';
 
 const EXPRS = ['neutral', 'smile', 'laugh', 'surprise'];
 const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
 
-/** Brows whose paper underlay (same `d`, 5.5 wide) sits before the eyes: the underlay shares the brow's `d` and appears before it (with the eyes between, not directly below). */
-const underlaidBrows = (fragment: string): string[] => {
+/** Brows whose paper underlay (same `d`, 5.5 wide) sits before the eyes: the underlay shares the brow's `d` and appears before it (with the eyes between, not directly below). The eye marker is the whole drawn eye layer, so the closed laugh eyes count too (pr32-round2 n1). */
+const underlaidBrows = (fragment: string, eyeSvg: string): string[] => {
   const underRe = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/>`, 'g');
   const browRe = new RegExp(`<path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
   const unders = [...fragment.matchAll(underRe)].map(m => ({d: m[1] ?? '', idx: m.index ?? -1}));
   const brows = [...fragment.matchAll(browRe)].map(m => ({d: m[1] ?? '', idx: m.index ?? -1}));
-  const eyeIdx = fragment.indexOf('<clipPath id="el">');
-  return brows.filter(b => unders.some(u => u.d === b.d && u.idx < b.idx && (eyeIdx < 0 || u.idx < eyeIdx))).map(b => b.d);
+  const eyeIdx = fragment.indexOf(eyeSvg);
+  return brows.filter(b => unders.some(u => u.d === b.d && u.idx < eyeIdx && eyeIdx < b.idx)).map(b => b.d);
 };
 
 test('every brow keeps its paper underlay (stroke-width 5.5, same d) before the eyes', () => {
   for (const [id, ch] of PEOPLE) for (const e of EXPRS) {
     const {fragment} = lineFragment(ch, e);
-    assert.equal(underlaidBrows(fragment).length, 2, `${id}/${e}`);
+    const eyeSvg = lineEyes(lineNormalize(ch), e).svg;
+    assert.ok(fragment.includes(eyeSvg), `${id}/${e}: the eye layer marks the order`);
+    assert.equal(underlaidBrows(fragment, eyeSvg).length, 2, `${id}/${e}`);
     assert.equal((fragment.match(/stroke-width="5.5"/g) ?? []).length, 2, `${id}/${e}: only the two underlays are 5.5 wide`);
     // The old directly-below pairing is gone (the eyes sit between the underlay and the brow).
     const adjacent = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/><path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
@@ -30,7 +32,7 @@ test('every brow keeps its paper underlay (stroke-width 5.5, same d) before the 
 
 test('the line brow d matches the colored brow d to the last character (a/b/m x 4 expressions)', () => {
   for (const [id, ch] of PEOPLE) for (const e of EXPRS) {
-    const line = underlaidBrows(lineFragment(ch, e).fragment);
+    const line = underlaidBrows(lineFragment(ch, e).fragment, lineEyes(lineNormalize(ch), e).svg);
     const colored = faceFragment(ch, e).features.brows.map(b => (b.svg.match(/<path d="([^"]+)"/) ?? [])[1] ?? '');
     assert.equal(line.length, 2, `${id}/${e}: two line brows`);
     assert.equal(colored.length, 2, `${id}/${e}: two colored brows`);
@@ -41,7 +43,7 @@ test('the line brow d matches the colored brow d to the last character (a/b/m x 
 test('noBrowUnderlay draws the brows without any underlay', () => {
   for (const [id, ch] of PEOPLE) for (const e of EXPRS) {
     const {fragment} = lineFragment(ch, e, {noBrowUnderlay: true});
-    assert.equal(underlaidBrows(fragment).length, 0, `${id}/${e}`);
+    assert.equal(underlaidBrows(fragment, lineEyes(lineNormalize(ch), e).svg).length, 0, `${id}/${e}`);
     assert.ok(!fragment.includes(`stroke="${LINE_PAPER}"`), `${id}/${e}: no paper stroke left`);
     assert.ok(fragment.includes(`fill="${LINE_INK}"`), `${id}/${e}: the brows are still drawn`);
   }
@@ -49,17 +51,16 @@ test('noBrowUnderlay draws the brows without any underlay', () => {
 
 test('pr32-round1 M1: the brow underlays sit below the eyes (no eye ink under the paper)', () => {
   const c = {...structuredClone(CHARACTERS.a),
-    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.25, chinW: 0},
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.65, chinW: 0},
     eyes: {...CHARACTERS.a.eyes, w: 18, h: 13, tilt: -8, y: 14, gap: 38},
     brows: {...CHARACTERS.a.brows, thick: 4, dy: 8}} as Character;
   const {fragment} = lineFragment(c, 'neutral');
   const underlayIdx = [...fragment.matchAll(/stroke-width="5\.5"/g)].map(m => m.index ?? -1);
   assert.equal(underlayIdx.length, 2);
-  const eyeL = fragment.indexOf('<clipPath id="el">');
-  const eyeR = fragment.indexOf('<clipPath id="er">');
-  assert.ok(eyeL > 0 && eyeR > 0, 'both eyes are drawn');
+  const eyeIdx = fragment.indexOf(lineEyes(lineNormalize(c), 'neutral').svg);
+  assert.ok(eyeIdx > 0, 'the eyes are drawn');
   for (const u of underlayIdx) {
-    assert.ok(u < eyeL && u < eyeR, `underlay at ${u} is not below both eyes (${eyeL}, ${eyeR})`);
+    assert.ok(u < eyeIdx, `underlay at ${u} is not below the eyes (${eyeIdx})`);
   }
 });
 
@@ -90,10 +91,11 @@ test('a brow angle past 45 degrees throws the colored RangeError', () => {
 
 test('features false leaves out the brows, and lines leaves out the brows too (ADR 0004 D6)', () => {
   const full = lineFragment(CHARACTERS.a, 'smile').fragment;
-  assert.equal(underlaidBrows(full).length, 2);
+  const smileEyes = lineEyes(lineNormalize(CHARACTERS.a), 'smile').svg;
+  assert.equal(underlaidBrows(full, smileEyes).length, 2);
   for (const opts of [{features: false}, {features: 'lines'}] as const) {
     const {fragment, tapers} = lineFragment(CHARACTERS.a, 'smile', opts);
-    assert.equal(underlaidBrows(fragment).length, 0, JSON.stringify(opts));
+    assert.equal(underlaidBrows(fragment, smileEyes).length, 0, JSON.stringify(opts));
     assert.ok(!tapers.some(t => t.part.startsWith('brow-')), JSON.stringify(opts));
   }
 });
