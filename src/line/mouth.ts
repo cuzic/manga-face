@@ -1,4 +1,4 @@
-import {CX, CY, faceHalfWidth, faceSegs, flatten, n} from '../geometry.ts';
+import {CX, CY, faceSegs, flatten, n} from '../geometry.ts';
 import type {Pt, Seg} from '../geometry.ts';
 import type {Base} from '../params.ts';
 import type {Preset} from '../presets.ts';
@@ -130,11 +130,19 @@ export function mouthOutsideFace(face: Pt[], mouth: {points: Pt[]; tapers: Taper
 }
 
 /**
- * The cheek-slash base (pr32-round1 M2): the colored offset `W - 34`, pulled in on narrow faces so the
- * outermost slash end (base + 12, plus the 1.5 round cap) stays at `hw - 4.5`, inside the `hw - 4` check.
+ * The cheek-slash base (pr32-round3 M1): the colored offset `W - 34`, stepped down by 0.5 until every
+ * drawn slash end clears the shared outline check (`blushOutsideFace`, the 1.5 cap circle). The first
+ * clearing value wins (at most 60 tries); when none clears, the last value is drawn and the check reports
+ * it. The steps count integer halves (`(start2 - k) / 2`), so every candidate is exact.
  */
 export function blushBase(cheek: number, face: Pt[]): number {
-  return Math.min(cheek - 34, faceHalfWidth(face, CY + 54) - 18);
+  const start2 = Math.round((cheek - 34) * 2);
+  let last = start2 / 2;
+  for (let k = 0; k < 60; k++) {
+    last = (start2 - k) / 2;
+    if (blushOutsideFace(face, blushPoints(last)) === null) return last;
+  }
+  return last;
 }
 
 /** The 12 drawn endpoints of the 6 cheek slashes for one base (each slash runs 6 right and 10 up from its lower end). The drawing and the check share these points, so the two never diverge. */
@@ -188,7 +196,7 @@ export function blushIntoMouth(segs: Array<readonly [Pt, Pt]>, mouth: {points: P
   return worst;
 }
 
-/** The cheek slashes (ADR 0004 D4): the colored offsets, redrawn as short opaque ink strokes (the base hugs narrow faces, pr32-round1 M2). */
+/** The cheek slashes (ADR 0004 D4): the colored offsets, redrawn as short opaque ink strokes (the base steps in on narrow faces until the outline check clears, pr32-round3 M1). */
 export function lineBlush(head: Base['head']): string {
   const pts = blushPoints(blushBase(head.cheek, flatten(faceSegs(head))));
   return pts.filter((_, k) => k % 2 === 0).map(([x0, y0]) =>

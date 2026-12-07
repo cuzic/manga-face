@@ -11,12 +11,12 @@ const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a]
 test('issue #26: head.jaw = 0 on character a reports only the head.jaw range, and normalizing to the jaw low end fits the drawn mouth in the face', () => {
   const c = {...structuredClone(CHARACTERS.a), head: {...CHARACTERS.a.head, jaw: 0}} as Character;
   // (a) lineValidate reports the head.jaw range only (no mouth violations).
-  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.65..1'}]);
+  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.45..1'}]);
   // (b) lineNormalize lifts the jaw to the low end, and every drawn mouth point (normal clearance, like the validator)
   // fits in the face on all 4 expressions.
   const norm = lineNormalize(c);
   assert.equal(norm.head.jaw, LINE_RANGES['head.jaw'][0]);
-  assert.equal(norm.head.jaw, 0.65);
+  assert.equal(norm.head.jaw, 0.45);
   const face = flatten(faceSegs(norm.head));
   for (const e of LINE_EXPRS) {
     const mo = lineMouth(PRESETS[e]!.mouth, norm.mouth.w, CY + norm.mouth.y, 'mo');
@@ -173,13 +173,49 @@ test('the blush base leaves a, b and m where the colored blush sits (W - 34)', (
 });
 
 test('pr32-round2 M2: the laugh mouth corners cutting into the slashes fire without normalize and clear with it', () => {
+  // In range at the jaw low end (pr32-round3 n1): raw the slashes touch the laugh mouth (slash 0:
+  // 1.8 < 5.3); lineNormalize narrows the mouth to w15 and lineValidate stays empty.
   const c = {...structuredClone(CHARACTERS.a),
-    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.35, chinW: 8},
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.45, chinW: 8},
     mouth: {...CHARACTERS.a.mouth, w: 29, y: 58}} as Character;
   const vs = lineBlushMouthViolations(c, ['laugh']);
   assert.ok(vs.some(v => v.code === 'blush-into-mouth' && v.group === 'mouth'), JSON.stringify(vs));
+  assert.deepEqual(lineNormalize(structuredClone(c)).mouth, {w: 15, y: 58});
   const validated = lineValidate(structuredClone(c));
-  assert.ok(!validated.some(v => v.code === 'blush-into-mouth'), JSON.stringify(validated));
+  assert.deepEqual(validated, [], JSON.stringify(validated));
+});
+
+test('pr32-round3 m1: the smile mouth corners cutting into the slashes fire without normalize and clear with it', () => {
+  // The taper branch of the shared blush-into-mouth check (r 0, limit 3.5): raw the slashes touch the
+  // smile mouth (slash 0: 2.1 < 3.5); lineNormalize narrows the mouth to w12 and lineValidate stays empty.
+  // lineValidate never reports blush-into-mouth in range (narrowing clears every touch), so the shared
+  // check is pinned directly through lineBlushMouthViolations, like the M2 repro above.
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.45, chinW: 0},
+    mouth: {...CHARACTERS.a.mouth, w: 40, y: 58}} as Character;
+  const vs = lineBlushMouthViolations(c, ['smile']);
+  assert.ok(vs.some(v => v.code === 'blush-into-mouth' && v.group === 'mouth'), JSON.stringify(vs));
+  assert.deepEqual(lineNormalize(structuredClone(c)).mouth, {w: 12, y: 58});
+  assert.deepEqual(lineValidate(structuredClone(c)), [], JSON.stringify(lineValidate(structuredClone(c))));
+});
+
+test('pr32-round3 M1: the stepped-in slashes clear the outline on narrow low-jaw heads', () => {
+  // At the jaw low end (0.45) the base steps down from W - 34 until every slash end clears
+  // outlineClearance (r 1.5); the fixed W - 34 placement fires on each of these heads.
+  const cases: ReadonlyArray<readonly [number, number, number, number]> = [
+    // [cheek, chin, chinW, stepped base]
+    [74, 90, 0, 30], [74, 90, 16, 36], [80, 90, 0, 33], [96, 90, 0, 41.5],
+  ];
+  for (const [cheek, chin, chinW, want] of cases) {
+    const c = {...structuredClone(CHARACTERS.a),
+      head: {...CHARACTERS.a.head, cheek, chin, jaw: 0.45, chinW}} as Character;
+    const face = flatten(faceSegs(c.head));
+    const base = blushBase(c.head.cheek, face);
+    const id = `${cheek}/${chin}/0.45/${chinW}`;
+    assert.equal(base, want, `${id}: the base did not step to ${want}`);
+    assert.equal(blushOutsideFace(face, blushPoints(base)), null, `${id}: ${JSON.stringify(blushOutsideFace(face, blushPoints(base)))}`);
+    assert.notEqual(blushOutsideFace(face, blushPoints(c.head.cheek - 34)), null, `${id}: the fixed base clears`);
+  }
 });
 
 test('pr32-round1 M2: on the low-jaw repro every slash end stays in the face', () => {

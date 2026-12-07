@@ -21,9 +21,9 @@ test('pr30-round2 m1: lineNormalize leaves the built-in eyes untouched', () => {
   }
 });
 
-test('pr30-round3 m1: with the M1 jaw low end (0.65) the old y-moving combo fits untouched (y-before-h kept but untriggered)', () => {
+test('pr30-round3 m1: with the M1 jaw low end (0.45) the old y-moving combo fits untouched (y-before-h kept but untriggered)', () => {
   const c = {...structuredClone(CHARACTERS.a),
-    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.65, chinW: 0},
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.45, chinW: 0},
     eyes: {...CHARACTERS.a.eyes, w: 18, h: 26, tilt: -8, iris: 0.6, y: 28, gap: 36, lashes: true, lidW: 4.5}} as Character;
   const norm = lineNormalize(structuredClone(c));
   assert.equal(norm.eyes.h, 26);
@@ -55,14 +55,14 @@ test('eye-outside-face clears exactly at the limit and fires 0.1 past it (pr30-r
   assert.ok(w !== null && w.far > limit + 0.1, `the worst point is not reported: ${JSON.stringify(w)}`);
 });
 
-test('head.jaw = 0 on character a reports only the head.jaw range (issue #26; the line jaw starts at 0.65)', () => {
+test('head.jaw = 0 on character a reports only the head.jaw range (issue #26; the line jaw starts at 0.45)', () => {
   const c = {...structuredClone(CHARACTERS.a), head: {...CHARACTERS.a.head, jaw: 0}} as Character;
-  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.65..1'}]);
+  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.45..1'}]);
 });
 
-test('LINE_RANGES is the public RANGES with only the head.jaw low end raised to 0.65 (the M1 sweep minimum)', () => {
+test('LINE_RANGES is the public RANGES with only the head.jaw low end raised to 0.45 (the M1 sweep minimum)', () => {
   for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
-    if (key === 'head.jaw') assert.deepEqual(LINE_RANGES[key], [0.65, 1, 0.05]);
+    if (key === 'head.jaw') assert.deepEqual(LINE_RANGES[key], [0.45, 1, 0.05]);
     else assert.deepEqual(LINE_RANGES[key], RANGES[key], key);
   }
 });
@@ -171,7 +171,7 @@ test('pr32-round1 B1: the laugh mouth hanging below the jaw corner fires per-poi
   const vs = lineMouthViolations(c, ['neutral', 'smile', 'laugh', 'surprise']);
   assert.ok(vs.some(v => v.code === 'mouth-outside-face'), JSON.stringify(vs));
   assert.match(vs.find(v => v.code === 'mouth-outside-face')?.message ?? '', /^[a-z]+: the mouth (leaves the face|ink touches the face outline) \(x=.+ y=.+: .+\)$/);
-  // lineValidate normalizes the jaw to the 0.65 low end and narrows the mouth: no mouth-outside-face
+  // lineValidate normalizes the jaw to the 0.45 low end and narrows the mouth: no mouth-outside-face
   // remains (the jaw itself reports range, since 0.25 is below the line range).
   const validated = lineValidate(structuredClone(c));
   assert.ok(!validated.some(v => v.code === 'mouth-outside-face'), JSON.stringify(validated));
@@ -291,6 +291,18 @@ test('the mouth loop narrows where the drawn mouth misses the outline clearance 
   assert.equal(norm.mouth.w, 20);
   assert.equal(norm.mouth.y, 58);
   assert.deepEqual(lineValidate(c), [], JSON.stringify(lineValidate(c)));
+});
+
+test('pr32-round3 m1: the mouth loop moves a chin-hitting mouth up (w10 y61 -> y59)', () => {
+  // The y-down step runs when mouth.w is already 10 and mouth-outside-face/mouth-reaches-chin fire
+  // without blush-into-mouth: laugh at y61 leaves the outline and reaches the chin, at y60 touches the
+  // outline, at y59 clears.
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.45, chinW: 0},
+    eyes: {...CHARACTERS.a.eyes, y: 14},
+    mouth: {w: 10, y: 61}} as Character;
+  assert.deepEqual(lineNormalize(structuredClone(c)).mouth, {w: 10, y: 59});
+  assert.deepEqual(lineValidate(structuredClone(c)), [], JSON.stringify(lineValidate(structuredClone(c))));
 });
 
 test('one step above the LINE_RANGES brows.dy and mouth.w ends reports range', () => {

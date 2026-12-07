@@ -8,15 +8,18 @@ import {eyeOutsideFace, lineEyes} from './eyes.ts';
 import {blushBase, blushIntoMouth, blushSegs, lineMouth, mouthOutsideFace} from './mouth.ts';
 
 /**
- * The line-art ranges: the public RANGES with the head.jaw low end raised to 0.65 (ADR 0004 D3/D5).
- * Below 0.65 the normal-direction blush check (pr32-round2 M1) still fires after lineNormalize: at 0.6,
- * 128/2048 feature combos break (cheek 96, chin 90, chinW 0: the hugging slashes miss the 5.6 clearance).
- * 0.65 is the 0.05-step minimum with 0 breaks in both sweeps.
+ * The line-art ranges: the public RANGES with the head.jaw low end raised to 0.45 (ADR 0004 D3/D5).
+ * Below 0.45 the stepped-in cheek slashes (pr32-round3 M1) touch the laugh mouth on the narrowest head:
+ * at 0.4, 128/2048 feature combos break with blush-into-mouth (74/90/0.4/0; mouth.w is already 10 and moving
+ * the mouth down touches the jaw outline, so the step is taken back and the slash stays ~4.1 from the mouth
+ * against a 5.3 limit). At 0.35 the slashes also miss the outline on wide cheeks (96/90/0.35/0 needs 68 of
+ * the 60 step-down tries) and the mouth touches the outline. 0.45 is the 0.05-step minimum with 0 breaks in
+ * both sweeps.
  * A full literal, not a spread of RANGES: esbuild keeps a top-level spread as a possible side effect,
  * which would trip the tree-shaking check in test/purity.test.ts. test/line-validate.test.ts pins the drift.
  */
 export const LINE_RANGES = {
-  'head.cheek': [74, 96, 2], 'head.chin': [90, 98, 1], 'head.jaw': [0.65, 1, 0.05], 'head.chinW': [0, 16, 2],
+  'head.cheek': [74, 96, 2], 'head.chin': [90, 98, 1], 'head.jaw': [0.45, 1, 0.05], 'head.chinW': [0, 16, 2],
   'eyes.w': [18, 28, 1], 'eyes.h': [13, 26, 1], 'eyes.tilt': [-8, 10, 1], 'eyes.iris': [0.6, 1.2, 0.05], 'eyes.y': [14, 28, 1], 'eyes.gap': [36, 48, 1], 'eyes.lidW': [4.5, 7.5, 0.5],
   'brows.thick': [4, 9, 0.5], 'brows.dy': [-20, 8, 1], 'mouth.w': [10, 48, 1], 'mouth.y': [58, 70, 1],
   'hair.strands': [1, 9, 1], 'hair.parting': [-1, 1, 0.25], 'hair.sideLen': [16, 40, 2],
@@ -74,11 +77,11 @@ const mouthBad = (c: Base): {outside: boolean; chin: boolean; near: boolean; blu
  * are lowered until every drawn line-eye point over the 4 expressions fits in the face. The eye height is
  * the person's feature, so the position moves before the height is cut (pr30-round2 m1). Then brows.dy moves
  * the brows up until no brow reaches into its eye, and mouth.w narrows (then mouth.y moves up, where the face
- * is wider, or down, away from the cheek slashes) until the mouth fits. Unlike the eyes, the mouth narrows
- * before it moves: shrinking the width usually fits without touching the mouth line, and moving up risks
- * mouth-near-eyes, so the position is last. mouth-near-eyes alone never moves the mouth up (that would worsen
- * it): it only narrows, then stops. A y step that would trade its own problem for the opposite one (up into
- * the slashes, down onto the chin or outline) is taken back, so the two y steps never walk back and forth.
+ * is wider) until the mouth fits. Unlike the eyes, the mouth narrows before it moves: shrinking the width
+ * usually fits without touching the mouth line, and moving up risks mouth-near-eyes, so the position is last.
+ * mouth-near-eyes alone never moves the mouth up (that would worsen it): it only narrows, then stops, and so
+ * does blush-into-mouth alone (pr32-round3 m1: moving the mouth down to escape the slashes never runs in
+ * range, so the step was dropped; narrowing clears every in-range slash touch).
  */
 export function lineNormalize<T extends Base>(ch: T): T {
   const c = normalizeWithRanges(ch, LINE_RANGES);
@@ -105,14 +108,7 @@ export function lineNormalize<T extends Base>(ch: T): T {
     if (!bad.outside && !bad.chin && !bad.near && !bad.blush) break;
     if (c.mouth.w > LINE_RANGES['mouth.w'][0]) c.mouth.w = Math.round((c.mouth.w - mouthWSt) * 1e6) / 1e6;
     else if ((bad.outside || bad.chin) && !bad.blush && c.mouth.y > Math.max(LINE_RANGES['mouth.y'][0], c.eyes.y + 28)) {
-      const prev = c.mouth.y;
       c.mouth.y = Math.round((c.mouth.y - mouthYSt) * 1e6) / 1e6;
-      if (mouthBad(c).blush) { c.mouth.y = prev; break; }
-    } else if (bad.blush && !bad.outside && !bad.chin && c.mouth.y < LINE_RANGES['mouth.y'][1]) {
-      const prev = c.mouth.y;
-      c.mouth.y = Math.round((c.mouth.y + mouthYSt) * 1e6) / 1e6;
-      const now = mouthBad(c);
-      if (now.chin || now.outside) { c.mouth.y = prev; break; }
     } else break;
   }
   return c;
