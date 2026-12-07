@@ -4,7 +4,7 @@ import {MIN_OPEN_W} from './style.ts';
 
 /** The width profile of a tapered fill (ramps are fractions of the centerline length, ADR 0004 D1). `grow` thins the start: the width is multiplied by `1 - grow * (1 - t)`. */
 export interface TaperShape {max: number; tip: number; rampIn: number; rampOut: number; grow?: number}
-/** A closed tapered fill (`M…L…Z`, ink-filled by the caller) with the D6 width samples and the emitted outline points (unrounded, for bounding boxes). */
+/** A closed tapered fill (`M…l…Z`, ink-filled by the caller) with the D6 width samples and the emitted outline points (unrounded, for bounding boxes). */
 export interface TaperFill {d: string; widths: number[]; points: Pt[]}
 /** A taper's measured widths, named by the part it belongs to. */
 export interface TaperReport {part: string; widths: number[]}
@@ -64,7 +64,7 @@ const resample = (pts: Pt[]): Pt[] => {
   return out;
 };
 
-/** A tapered filled shape along the centerline: both sides offset by half the width, closed (`M…L…Z`). `widths` measures the emitted shape across the 20–80% middle at 10 points (ADR 0004 D6). */
+/** A tapered filled shape along the centerline: both sides offset by half the width, closed (`M…l…Z`, relative after the first absolute point). `widths` measures the emitted shape across the 20–80% middle at 10 points (ADR 0004 D6). */
 export function taper(center: Seg[], shape: TaperShape): TaperFill {
   if (!(shape.rampIn >= 0 && shape.rampIn <= 0.2)) throw new Error(`taper: rampIn ${shape.rampIn} is outside 0..0.2; keep the ramps within 0..0.2 of the centerline length`);
   if (!(shape.rampOut >= 0 && shape.rampOut <= 0.2)) throw new Error(`taper: rampOut ${shape.rampOut} is outside 0..0.2; keep the ramps within 0..0.2 of the centerline length`);
@@ -101,7 +101,17 @@ export function taper(center: Seg[], shape: TaperShape): TaperFill {
     left.push([p[0] + (-dy / m) * w, p[1] + (dx / m) * w]);
     right.push([p[0] - (-dy / m) * w, p[1] - (dx / m) * w]);
   }
-  const d = [...left, ...[...right].reverse()].map((q, i) => `${i === 0 ? 'M' : 'L'}${n(q[0])} ${n(q[1])}`).join('') + 'Z';
+  // Relative emission: the diffs come from the rounded absolute coordinates (integer tenths),
+  // so the drawn points match the absolute form to the last unit and no rounding error piles up.
+  // The pairs share one `l`; the space before a `-` is dropped.
+  const outline = [...left, ...[...right].reverse()];
+  const rx = outline.map(q => Math.round(q[0] * 10));
+  const ry = outline.map(q => Math.round(q[1] * 10));
+  const rel: string[] = [];
+  for (let i = 1; i < outline.length; i++) {
+    rel.push(String(((rx[i] ?? 0) - (rx[i - 1] ?? 0)) / 10), String(((ry[i] ?? 0) - (ry[i - 1] ?? 0)) / 10));
+  }
+  const d = `M${(rx[0] ?? 0) / 10} ${(ry[0] ?? 0) / 10}l` + rel.map((t, i) => `${i === 0 || t.startsWith('-') ? '' : ' '}${t}`).join('') + 'Z';
   // Measure the emitted sides (linearly interpolated between the resampled points), not the formula,
   // so an offset bug shows up in the D6 widths.
   const side = (arr: Pt[], t: number): Pt => {
@@ -122,5 +132,5 @@ export function taper(center: Seg[], shape: TaperShape): TaperFill {
     // opposite side, so a pinch at a corner reads below the full width.
     widths.push(n(Math.min(distToPoly(l, right), distToPoly(r, left))));
   }
-  return {d, widths, points: [...left, ...[...right].reverse()]};
+  return {d, widths, points: outline};
 }

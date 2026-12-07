@@ -118,14 +118,15 @@ const ellipsePoly = (cx: number, cy: number, rx: number, ry: number): Pt[] => {
   return pts;
 };
 
-/** The taper vertices from an emitted `M…L…Z` path. */
+/** The taper vertices from an emitted `M…l…Z` path (the first pair is absolute, the rest are relative; accumulated in integer tenths). */
 const taperPoints = (d: string): Pt[] => {
-  const nums = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+  const tenths = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(v => Math.round(Number(v) * 10));
   const pts: Pt[] = [];
-  for (let i = 0; i + 1 < nums.length; i += 2) {
-    const x = nums[i], y = nums[i + 1];
-    if (x === undefined || y === undefined) continue;
-    pts.push([x, y]);
+  let ax = 0, ay = 0;
+  for (let i = 0; i + 1 < tenths.length; i += 2) {
+    if (i === 0) { ax = tenths[0] ?? 0; ay = tenths[1] ?? 0; }
+    else { ax += tenths[i] ?? 0; ay += tenths[i + 1] ?? 0; }
+    pts.push([ax / 10, ay / 10]);
   }
   return pts;
 };

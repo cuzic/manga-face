@@ -112,10 +112,16 @@ test('the lower lid stays on the outer half of the eye (pr30-round1 m3)', () => 
       const {ex, svg} = oneEye(c, e, s);
       // The lower lid is the first ink path (lower, double, upper, flick).
       const d = [...svg.matchAll(/<path d="([^"]+)" fill="#22201b"/g)][0]?.[1] ?? '';
-      const nums = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
-      assert.ok(nums.length >= 4, `${id}/${e}/${s}: no lower-lid path`);
-      for (let i = 0; i < nums.length; i += 2) {
-        const x = nums[i] ?? ex;
+      // The taper path is relative after the first absolute point (M...l...Z): accumulate in integer tenths.
+      const tenths = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(v => Math.round(Number(v) * 10));
+      assert.ok(tenths.length >= 4, `${id}/${e}/${s}: no lower-lid path`);
+      let ax = tenths[0] ?? 0;
+      const xs = [ax / 10];
+      for (let i = 2; i + 1 < tenths.length; i += 2) {
+        ax += tenths[i] ?? 0;
+        xs.push(ax / 10);
+      }
+      for (const x of xs) {
         assert.ok(s === 1 ? x > ex : x < ex, `${id}/${e}/${s}: lower-lid point ${x} is past the eye centre ${ex}`);
       }
     }
