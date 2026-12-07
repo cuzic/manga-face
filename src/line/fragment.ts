@@ -16,8 +16,10 @@ export interface LineFragmentOpts {
   features?: boolean | 'lines';
   /** draw the brows without their paper underlay (a structural negative control: L1 has no hair, so the pixel tests cannot see the underlay) */
   noBrowUnderlay?: boolean;
+  /** override the face paper fill with another color (measurement-only: the pixel negative control lays the dark background under the features) */
+  controlFaceFill?: string;
 }
-/** One expression of one character as line art (L1c: face, ears, neck, body, temporary hair, eyes, brows with paper underlays, nose, mouth and cheek slashes; the expression changes the eyes, brows, mouth and blush). Layers back to front; each brow keeps its underlay directly below it. */
+/** One expression of one character as line art (L1c: face, ears, neck, body, temporary hair, brow paper underlays, eyes, brows, nose, mouth and cheek slashes; the expression changes the eyes, brows, mouth and blush). Layers back to front; the underlays sit below the eyes (like the colored skin-side keyline), so they never erase eye ink. */
 export function lineFragment(chIn: Character, expression: string, opts: LineFragmentOpts = {}): LineFragment {
   const ch = lineNormalize(chIn);
   const ears = earsSvg(ch.head);
@@ -31,10 +33,9 @@ export function lineFragment(chIn: Character, expression: string, opts: LineFrag
   const bL = showBrows ? lineBrow(pr.brow, ch.brows.thick, -1, CX - gap, eyeY, ch.eyes.h, ch.brows.dy) : null;
   const bR = showBrows ? lineBrow(pr.brow, ch.brows.thick, 1, CX + gap, eyeY, ch.eyes.h, ch.brows.dy) : null;
   const mo = F ? lineMouth(pr.mouth, ch.mouth.w, mouthY, 'mo') : null;
-  const brows = bL && bR
-    ? (opts.noBrowUnderlay ? '' : bL.underlay) + bL.svg + (opts.noBrowUnderlay ? '' : bR.underlay) + bR.svg
-    : '';
-  const inner = [tempHairSvg(), bodySvg(), neckSvg(), ears.svg, faceSvg(ch.head), showEyes ? eyes.svg : '', brows,
+  const underlays = bL && bR && !opts.noBrowUnderlay ? bL.underlay + bR.underlay : '';
+  const browInks = bL && bR ? bL.svg + bR.svg : '';
+  const inner = [tempHairSvg(), bodySvg(), neckSvg(), ears.svg, faceSvg(ch.head, opts.controlFaceFill), underlays, showEyes ? eyes.svg : '', browInks,
     F ? lineNose(ch.nose) : '', mo ? mo.svg : '', F && !lines && pr.blush ? lineBlush(ch.head.cheek) : ''].join('');
   const fragment = ch.mirror ? `<g transform="translate(300 0) scale(-1 1)">${inner}</g>` : inner;
   return {fragment, top: tempHairTop(), tapers: [...ears.tapers, ...(showEyes ? eyes.tapers : []),

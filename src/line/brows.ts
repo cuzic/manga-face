@@ -34,7 +34,7 @@ const lensWidths = (upper: Pt[], lower: Pt[]): number[] => {
   return widths;
 };
 
-/** One line-art brow (ADR 0004 D1/D2): the colored `browSvg` lens (the same centerline, t and d), redrawn in line ink with a paper underlay (the same `d`, 2 units wider per side) directly below it. The box matches the colored `built` (the bottom grows by half the outline). `points` are the flattened lens outline (unrounded). Not imported from the colored renderer (the L1b promise): the curves are duplicated like the nose and mouth, and pinned by the same-d test. */
+/** One line-art brow (ADR 0004 D1/D2): the colored `browSvg` lens (the same centerline, t and d), redrawn in line ink with a paper underlay (the same `d`, 2 units wider per side) below the eyes. The box matches the colored `built` (the bottom grows by half the outline). `points` are the flattened lens outline (unrounded). Not imported from the colored renderer (the L1b promise): the curves are duplicated like the nose and mouth, and pinned by the same-d test. */
 export function lineBrow(bp: Preset['brow'], thick: number, s: -1 | 1, ex: number, ey: number, eyeH: number, dy0: number): {svg: string; underlay: string; taper: TaperReport; top: number; bottom: number; left: number; right: number; points: Pt[]} {
   const {angle} = bp;
   const trig = angle >= -45 && angle <= 45 ? TRIG[Math.round(angle) + 45] : undefined;

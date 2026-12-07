@@ -5,7 +5,7 @@ export {eyeOutsideFace, eyesTouch, lineEye, lineEyes} from './eyes.ts';
 export type {LineEyeBox} from './eyes.ts';
 export {lineFragment} from './fragment.ts';
 export type {LineFragment, LineFragmentOpts} from './fragment.ts';
-export {lineBlush, lineMouth, lineNose} from './mouth.ts';
+export {lineBlush, lineMouth, lineNose, mouthOutsideFace} from './mouth.ts';
 export {LINE_EXPRS, LINE_RANGES, lineNormalize} from './params.ts';
 export {LINE_EYE_OVERRIDES} from './presets.ts';
 export {EAR_W, LINE_GRAY, LINE_INK, LINE_PAPER, MIN_OPEN_W, OUTLINE_W} from './style.ts';

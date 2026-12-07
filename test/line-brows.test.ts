@@ -7,17 +7,24 @@ import {LINE_INK, LINE_PAPER, lineBrow, lineBrows, lineFragment, lineNormalize} 
 const EXPRS = ['neutral', 'smile', 'laugh', 'surprise'];
 const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
 
-/** Paper-underlay + ink-brow pairs: the underlay keeps the brow's `d` and sits directly below it. */
+/** Brows whose paper underlay (same `d`, 5.5 wide) sits before the eyes: the underlay shares the brow's `d` and appears before it (with the eyes between, not directly below). */
 const underlaidBrows = (fragment: string): string[] => {
-  const re = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/><path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
-  return [...fragment.matchAll(re)].filter(m => m[1] === m[2]).map(m => m[1] ?? '');
+  const underRe = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/>`, 'g');
+  const browRe = new RegExp(`<path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
+  const unders = [...fragment.matchAll(underRe)].map(m => ({d: m[1] ?? '', idx: m.index ?? -1}));
+  const brows = [...fragment.matchAll(browRe)].map(m => ({d: m[1] ?? '', idx: m.index ?? -1}));
+  const eyeIdx = fragment.indexOf('<clipPath id="el">');
+  return brows.filter(b => unders.some(u => u.d === b.d && u.idx < b.idx && (eyeIdx < 0 || u.idx < eyeIdx))).map(b => b.d);
 };
 
-test('every brow keeps its paper underlay (stroke-width 5.5, same d) directly below it', () => {
+test('every brow keeps its paper underlay (stroke-width 5.5, same d) before the eyes', () => {
   for (const [id, ch] of PEOPLE) for (const e of EXPRS) {
     const {fragment} = lineFragment(ch, e);
     assert.equal(underlaidBrows(fragment).length, 2, `${id}/${e}`);
     assert.equal((fragment.match(/stroke-width="5.5"/g) ?? []).length, 2, `${id}/${e}: only the two underlays are 5.5 wide`);
+    // The old directly-below pairing is gone (the eyes sit between the underlay and the brow).
+    const adjacent = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/><path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
+    assert.equal([...fragment.matchAll(adjacent)].filter(m => m[1] === m[2]).length, 0, `${id}/${e}: no underlay sits directly below its brow`);
   }
 });
 
@@ -37,6 +44,22 @@ test('noBrowUnderlay draws the brows without any underlay', () => {
     assert.equal(underlaidBrows(fragment).length, 0, `${id}/${e}`);
     assert.ok(!fragment.includes(`stroke="${LINE_PAPER}"`), `${id}/${e}: no paper stroke left`);
     assert.ok(fragment.includes(`fill="${LINE_INK}"`), `${id}/${e}: the brows are still drawn`);
+  }
+});
+
+test('pr32-round1 M1: the brow underlays sit below the eyes (no eye ink under the paper)', () => {
+  const c = {...structuredClone(CHARACTERS.a),
+    head: {...CHARACTERS.a.head, cheek: 74, chin: 90, jaw: 0.25, chinW: 0},
+    eyes: {...CHARACTERS.a.eyes, w: 18, h: 13, tilt: -8, y: 14, gap: 38},
+    brows: {...CHARACTERS.a.brows, thick: 4, dy: 8}} as Character;
+  const {fragment} = lineFragment(c, 'neutral');
+  const underlayIdx = [...fragment.matchAll(/stroke-width="5\.5"/g)].map(m => m.index ?? -1);
+  assert.equal(underlayIdx.length, 2);
+  const eyeL = fragment.indexOf('<clipPath id="el">');
+  const eyeR = fragment.indexOf('<clipPath id="er">');
+  assert.ok(eyeL > 0 && eyeR > 0, 'both eyes are drawn');
+  for (const u of underlayIdx) {
+    assert.ok(u < eyeL && u < eyeR, `underlay at ${u} is not below both eyes (${eyeL}, ${eyeR})`);
   }
 });
 

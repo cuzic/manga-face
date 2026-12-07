@@ -1,4 +1,4 @@
-import {CX, CY, flatten, n} from '../geometry.ts';
+import {CX, CY, faceHalfWidth, flatten, n} from '../geometry.ts';
 import type {Pt, Seg} from '../geometry.ts';
 import type {Base} from '../params.ts';
 import type {Preset} from '../presets.ts';
@@ -69,6 +69,25 @@ export function lineMouth(m: Preset['mouth'], baseW: number, y: number, id: stri
       tapers: [], ...closedBox(points), points};
   }
   throw new Error(`lineMouth: ${m.kind} mouths are drawn at L3; L1c draws flat, smile, open and o mouths only`);
+}
+
+/**
+ * The line-art mouth-outside-face check on one mouth's drawn points (pr32-round1 B1): every
+ * point must fit in `faceHalfWidth - 4` at its own height, like `eyeOutsideFace` for the eyes.
+ * Taper mouths (flat, smile) check the taper outline points as drawn; closed mouths (open, o)
+ * grow each flattened point by half the outline (1.8) outward. A y outside the face outline's
+ * vertical span reads half width 0, so it always fails. Returns the worst point's y with its
+ * values, or null when every point fits.
+ */
+export function mouthOutsideFace(face: Pt[], mouth: {points: Pt[]; tapers: TaperReport[]}): {y: number; far: number; limit: number} | null {
+  const extra = mouth.tapers.length > 0 ? 0 : OUTLINE_HALF;
+  let worst: {y: number; far: number; limit: number} | null = null;
+  for (const [x, y] of mouth.points) {
+    const far = Math.abs(x - CX) + extra;
+    const limit = faceHalfWidth(face, y) - 4;
+    if (far > limit && (!worst || far - limit > worst.far - worst.limit)) worst = {y, far, limit};
+  }
+  return worst;
 }
 
 /** The cheek slashes (ADR 0004 D4): the colored positions, redrawn as short opaque ink strokes. */

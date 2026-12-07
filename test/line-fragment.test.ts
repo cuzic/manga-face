@@ -13,9 +13,12 @@ const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a]
 test('line art uses only the three line colors, and the same input gives the same string', () => {
   for (const [id, ch] of PEOPLE) for (const e of EXPRS) {
     const {fragment} = lineFragment(ch, e);
-    const colors = [...fragment.matchAll(/#[0-9a-f]{6}/gi)].map(m => (m[0] ?? '').toLowerCase());
-    assert.ok(colors.length > 0, `${id}/${e}`);
-    for (const c of colors) assert.ok([LINE_INK, LINE_PAPER, LINE_GRAY].includes(c), `${id}/${e}: ${c}`);
+    const vals = [...fragment.matchAll(/(?:fill|stroke|stop-color)="([^"]+)"/g)].map(m => m[1] ?? '');
+    assert.ok(vals.length > 0, `${id}/${e}`);
+    for (const v of vals) {
+      const low = v.toLowerCase();
+      assert.ok([LINE_INK, LINE_PAPER, LINE_GRAY].includes(low) || low === 'none' || /^url\(#.+\)$/.test(v), `${id}/${e}: ${v}`);
+    }
     assert.equal(lineFragment(structuredClone(ch), e).fragment, fragment, `${id}/${e}`);
   }
 });

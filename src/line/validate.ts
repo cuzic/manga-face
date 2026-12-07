@@ -1,11 +1,11 @@
-import {CX, CY, faceHalfWidth, faceSegs, flatten, n} from '../geometry.ts';
+import {CX, CY, faceSegs, flatten, n} from '../geometry.ts';
 import type {Character} from '../params.ts';
 import {PRESETS} from '../presets.ts';
 import {validateWithRanges} from '../validate.ts';
 import type {Violation} from '../validate.ts';
 import {lineBrows} from './brows.ts';
 import {eyeOutsideFace, eyesTouch, lineEyes} from './eyes.ts';
-import {lineMouth} from './mouth.ts';
+import {lineMouth, mouthOutsideFace} from './mouth.ts';
 import {lineNormalize} from './params.ts';
 import {LINE_RANGES} from './params.ts';
 import {lineFragment} from './fragment.ts';
@@ -54,18 +54,18 @@ export function lineBrowViolations(ch: Character, expressions: readonly string[]
   return out;
 }
 
-/** The line-art mouth checks on the supplied geometry (no normalization; the caller normalizes): same codes and message shapes as the public mouth checks, on the drawn mouth box (not a hand-written box). */
+/** The line-art mouth checks on the supplied geometry (no normalization; the caller normalizes): same codes and message shapes as the public mouth checks, on the drawn mouth points (mouth-outside-face) and box (the rest). */
 export function lineMouthViolations(ch: Character, expressions: readonly string[]): Violation[] {
   const out: Violation[] = [];
   const face = flatten(faceSegs(ch.head));
   const eyeY = CY + ch.eyes.y;
-  const mouthHalfWidth = faceHalfWidth(face, CY + ch.mouth.y);
   for (const expression of expressions) {
     const pr = PRESETS[expression];
     if (!pr) throw new Error(`unknown expression ${expression}`);
     const mouth = lineMouth(pr.mouth, ch.mouth.w, CY + ch.mouth.y, 'mo');
-    if (mouth.left < CX - mouthHalfWidth + 6 || mouth.right > CX + mouthHalfWidth - 6) {
-      out.push({group: 'mouth', code: 'mouth-outside-face', expression, message: `${expression}: the mouth leaves the face`});
+    const v = mouthOutsideFace(face, mouth);
+    if (v) {
+      out.push({group: 'mouth', code: 'mouth-outside-face', expression, message: `${expression}: the mouth leaves the face (y=${n(v.y)}: ${n(v.far)} > ${n(v.limit)})`});
     }
     if (mouth.bottom > CY + ch.head.chin - 4) {
       out.push({group: 'mouth', code: 'mouth-reaches-chin', expression, message: `${expression}: the mouth reaches the chin`});

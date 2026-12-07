@@ -67,14 +67,18 @@ interface LineFeaturePixels {
   cases: number;
 }
 
-/** The line-art feature-pixel gate (ADR 0004 D6 L1): same 85%/95% floors as the colored check, over the 24 line cases. */
-export function judgeLinePixels(features: LineFeaturePixels) {
+/** The line-art feature-pixel gate (ADR 0004 D6 L1): same 85%/95% floors as the colored check, over the 24 line cases, with a failing dark-face control (like the colored control: the control must miss a floor). */
+export function judgeLinePixels(features: LineFeaturePixels, control: LineFeaturePixels) {
+  const passes = ({worst, totalFraction}: LineFeaturePixels) =>
+    worst.fraction >= FEATURE_MIN_FRACTION && totalFraction >= 0.95;
   const percent = (value: number) => `${(100 * value).toFixed(2)}%`;
+  const display = ({worst, totalFraction, cases}: LineFeaturePixels) =>
+    `${percent(worst.fraction)} (${worst.id}), total ${percent(totalFraction)}, ${cases}/${LINE_FEATURE_CASES} cases`;
   return {
     criterion: 'Line art feature pixels',
-    pass: features.cases === LINE_FEATURE_CASES
-      && features.worst.fraction >= FEATURE_MIN_FRACTION && features.totalFraction >= 0.95,
-    value: `${percent(features.worst.fraction)} (${features.worst.id}), total ${percent(features.totalFraction)}, ${features.cases}/${LINE_FEATURE_CASES} cases`,
+    pass: features.cases === LINE_FEATURE_CASES && control.cases === LINE_FEATURE_CASES
+      && passes(features) && !passes(control),
+    value: `${display(features)}; control: ${display(control)}`,
   } as const;
 }
 

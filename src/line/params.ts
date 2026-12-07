@@ -1,20 +1,21 @@
-import {CX, CY, faceHalfWidth, faceSegs, flatten} from '../geometry.ts';
+import {CY, faceSegs, flatten} from '../geometry.ts';
 import type {Base} from '../params.ts';
 import {normalizeWithRanges} from '../params.ts';
 import type {ParameterRanges} from '../params.ts';
 import {PRESETS} from '../presets.ts';
 import {lineBrows} from './brows.ts';
 import {eyeOutsideFace, lineEyes} from './eyes.ts';
-import {lineMouth} from './mouth.ts';
+import {lineMouth, mouthOutsideFace} from './mouth.ts';
 
 /**
- * The line-art ranges: the public RANGES with the head.jaw low end raised to 0.25 (ADR 0004 D3/D5).
- * Below 0.25 the face narrows to a half-width-4..7 strip before the chin and no mouth fits (issue #26 Q1).
+ * The line-art ranges: the public RANGES with the head.jaw low end raised to 0.35 (ADR 0004 D3/D5).
+ * Below 0.35 the per-point mouth check (pr32-round1 B1) still fires after lineNormalize: at 0.3,
+ * 128/2048 feature combos break (laugh). 0.35 is the 0.05-step minimum with 0 breaks in both sweeps.
  * A full literal, not a spread of RANGES: esbuild keeps a top-level spread as a possible side effect,
  * which would trip the tree-shaking check in test/purity.test.ts. test/line-validate.test.ts pins the drift.
  */
 export const LINE_RANGES = {
-  'head.cheek': [74, 96, 2], 'head.chin': [90, 98, 1], 'head.jaw': [0.25, 1, 0.05], 'head.chinW': [0, 16, 2],
+  'head.cheek': [74, 96, 2], 'head.chin': [90, 98, 1], 'head.jaw': [0.35, 1, 0.05], 'head.chinW': [0, 16, 2],
   'eyes.w': [18, 28, 1], 'eyes.h': [13, 26, 1], 'eyes.tilt': [-8, 10, 1], 'eyes.iris': [0.6, 1.2, 0.05], 'eyes.y': [14, 28, 1], 'eyes.gap': [36, 48, 1], 'eyes.lidW': [4.5, 7.5, 0.5],
   'brows.thick': [4, 9, 0.5], 'brows.dy': [-20, 8, 1], 'mouth.w': [10, 48, 1], 'mouth.y': [58, 70, 1],
   'hair.strands': [1, 9, 1], 'hair.parting': [-1, 1, 0.25], 'hair.sideLen': [16, 40, 2],
@@ -49,15 +50,14 @@ const browOverflow = (c: Base): number => {
   return over;
 };
 
-/** Which mouth-fit problems any of the 4 expressions has (the same three box checks the validator uses: outside the face, onto the chin, too close to the eyes). */
+/** Which mouth-fit problems any of the 4 expressions has (the same three checks the validator uses: per-point outside the face, onto the chin, too close to the eyes). */
 const mouthBad = (c: Base): {outside: boolean; chin: boolean; near: boolean} => {
   const poly = flatten(faceSegs(c.head));
-  const hwM = faceHalfWidth(poly, CY + c.mouth.y);
   const eyeY = CY + c.eyes.y;
   const bad = {outside: false, chin: false, near: false};
   for (const expression of LINE_EXPRS) {
     const mo = lineMouth(PRESETS[expression]?.mouth ?? {kind: 'flat'}, c.mouth.w, CY + c.mouth.y, 'mo');
-    if (mo.left < CX - hwM + 6 || mo.right > CX + hwM - 6) bad.outside = true;
+    if (mouthOutsideFace(poly, mo) !== null) bad.outside = true;
     if (mo.bottom > CY + c.head.chin - 4) bad.chin = true;
     if (mo.top < eyeY + 20) bad.near = true;
   }

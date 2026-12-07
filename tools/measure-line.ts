@@ -161,11 +161,11 @@ function lineSizes(): {bytes: Record<string, number>; ok: boolean} {
   return {bytes, ok: Object.values(bytes).every(b => b <= FRAGMENT_MAX)};
 }
 
-/** The L1c feature-line pixel check (ADR 0004 D6): the colored §5 method on `features: 'lines'` vs `features: false` (the nose, the mouth and the laugh arcs), over a/b/m x 4 expressions x white/dark backgrounds. */
-async function lineFeaturePixels(page: Page): Promise<{worst: {id: string; fraction: number}; failing: string[]; edgePixels: number; passingPixels: number; totalFraction: number; cases: number}> {
+/** The L1c feature-line pixel check (ADR 0004 D6): the colored §5 method on `features: 'lines'` vs `features: false` (the nose, the mouth and the laugh arcs), over a/b/m x 4 expressions x white/dark backgrounds. `controlFaceFill` swaps the face paper for the dark control (the same 24 cases, expected to miss a floor). */
+async function lineFeaturePixels(page: Page, controlFaceFill?: string): Promise<{worst: {id: string; fraction: number}; failing: string[]; edgePixels: number; passingPixels: number; totalFraction: number; cases: number}> {
   const rect = (bg: string): string => `<rect x="${BOX[0]}" y="${BOX[1]}" width="${BOX[2]}" height="${BOX[3]}" fill="${bg}"/>`;
   const pairs = LINE_PEOPLE.flatMap(([id, ch]) => LINE_EXPRS.flatMap(e => (['#ffffff', LINE_DARK_BG] as const).map(bg =>
-    ({full: rect(bg) + lineFragment(ch, e, {features: 'lines'}).fragment, bare: rect(bg) + lineFragment(ch, e, {features: false}).fragment, c: `${id}/${bg}`, e}))));
+    ({full: rect(bg) + lineFragment(ch, e, {features: 'lines', controlFaceFill}).fragment, bare: rect(bg) + lineFragment(ch, e, {features: false, controlFaceFill}).fragment, c: `${id}/${bg}`, e}))));
   return page.evaluate(async ({box, pairs, ink, minFraction}) => {
     const lumv = (r: number, g: number, b: number) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
     const li = lumv(ink[0]!, ink[1]!, ink[2]!); const cr = (r: number, g: number, b: number) => { const l = lumv(r, g, b); return (Math.max(l, li) + 0.05) / (Math.min(l, li) + 0.05); };
@@ -200,14 +200,18 @@ async function lineFeaturePixels(page: Page): Promise<{worst: {id: string; fract
   }, {box: [...BOX], pairs, ink: [0x22, 0x20, 0x1b], minFraction: FEATURE_MIN_FRACTION});
 }
 
-/** The L1c brow-underlay census (ADR 0004 D6): each of the 24 brows (a/b/m x 4 expressions x 2 sides) keeps its same-`d` paper underlay directly below it. Pixels cannot see the underlay (no hair at L1), so it is counted structurally. */
+/** The L1c brow-underlay census (ADR 0004 D6): each of the 24 brows (a/b/m x 4 expressions x 2 sides) keeps its same-`d` paper underlay below the eyes. Pixels cannot see the underlay (no hair at L1), so it is counted structurally. */
 function lineBrowUnderlay(): {brows: number; underlaid: number} {
-  const re = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/><path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
+  const underRe = new RegExp(`<path d="([^"]+)" fill="${LINE_PAPER}" stroke="${LINE_PAPER}" stroke-width="5.5" stroke-linejoin="round"/>`, 'g');
+  const browRe = new RegExp(`<path d="([^"]+)" fill="${LINE_INK}" stroke="${LINE_INK}" stroke-width="1.5" stroke-linejoin="round"/>`, 'g');
   let brows = 0, underlaid = 0;
   for (const [, ch] of LINE_PEOPLE) for (const e of LINE_EXPRS) {
     const {fragment} = lineFragment(ch, e);
     brows += 2;
-    underlaid += [...fragment.matchAll(re)].filter(m => m[1] === m[2]).length;
+    const unders = [...fragment.matchAll(underRe)].map(m => ({d: m[1] ?? '', idx: m.index ?? -1}));
+    const inks = [...fragment.matchAll(browRe)].map(m => ({d: m[1] ?? '', idx: m.index ?? -1}));
+    const eyeIdx = fragment.indexOf('<clipPath id="el">');
+    underlaid += inks.filter(b => unders.some(u => u.d === b.d && u.idx < b.idx && (eyeIdx < 0 || u.idx < eyeIdx))).length;
   }
   return {brows, underlaid};
 }
@@ -220,11 +224,12 @@ export async function lineSection(page: Page): Promise<{stats: Record<string, un
   const eye = lineEyeRanges();
   const feat = lineFeatureRanges();
   const pixels = await lineFeaturePixels(page);
+  const control = await lineFeaturePixels(page, LINE_DARK_BG);
   const under = lineBrowUnderlay();
   const size = lineSizes();
   return {
     stats: {lineDeterminism: det, lineMinWidth: w, lineAnchors: rows, lineInvariants: inv, lineEyeRanges: eye,
-      lineFeatureRanges: feat, lineFeaturePixels: pixels, lineBrowUnderlay: under, lineSizes: size.bytes},
+      lineFeatureRanges: feat, lineFeaturePixels: pixels, lineFeaturePixelsControl: control, lineBrowUnderlay: under, lineSizes: size.bytes},
     checks: [
       {criterion: 'Line art determinism', pass: det.nodeStable && det.chromiumIdentical,
         value: `Node twice (one from a clone): ${det.nodeStable}, Node/Chromium: ${det.chromiumIdentical} (${det.cases} fragments)`},
@@ -238,9 +243,9 @@ export async function lineSection(page: Page): Promise<{stats: Record<string, un
         value: eye.broken ? `${eye.broken}/${eye.combos} combos violate (${eye.examples.join(' | ')})` : `${eye.broken}/${eye.combos} combos violate`},
       {criterion: 'Line art feature ranges', pass: feat.broken === 0,
         value: feat.broken ? `${feat.broken}/${feat.combos} combos violate (${feat.examples.join(' | ')})` : `${feat.broken}/${feat.combos} combos violate`},
-      judgeLinePixels(pixels),
+      judgeLinePixels(pixels, control),
       {criterion: 'Line art brow underlay', pass: under.underlaid === under.brows,
-        value: `${under.underlaid}/${under.brows} brows keep a same-d paper underlay directly below`},
+        value: `${under.underlaid}/${under.brows} brows keep a same-d paper underlay below the eyes`},
       {criterion: 'Line art size', pass: size.ok,
         value: `${Object.entries(size.bytes).map(([e, b]) => `${e}: ${b} B`).join(', ')} (fragment <= 10 KB, ADR 0001 D7)`},
     ],

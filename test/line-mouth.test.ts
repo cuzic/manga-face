@@ -2,25 +2,24 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {CHARACTERS, CX, CY, PRESETS} from '../src/index.ts';
 import type {Character} from '../src/index.ts';
-import {faceHalfWidth, faceSegs, flatten} from '../src/geometry.ts';
-import {LINE_EXPRS, LINE_GRAY, LINE_INK, LINE_PAPER, LINE_RANGES, lineFragment, lineMouth, lineNormalize, lineValidate} from '../src/line/index.ts';
+import {faceSegs, flatten} from '../src/geometry.ts';
+import {LINE_EXPRS, LINE_GRAY, LINE_INK, LINE_PAPER, LINE_RANGES, lineFragment, lineMouth, lineNormalize, lineValidate, mouthOutsideFace} from '../src/line/index.ts';
 
 const PEOPLE: ReadonlyArray<readonly [string, Character]> = [['a', CHARACTERS.a], ['b', CHARACTERS.b], ['m', CHARACTERS.m]];
 
 test('issue #26: head.jaw = 0 on character a reports only the head.jaw range, and normalizing to the jaw low end fits the drawn mouth in the face', () => {
   const c = {...structuredClone(CHARACTERS.a), head: {...CHARACTERS.a.head, jaw: 0}} as Character;
   // (a) lineValidate reports the head.jaw range only (no mouth violations).
-  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.25..1'}]);
-  // (b) lineNormalize lifts the jaw to the Q1 low end, and the drawn mouth box (not a hand-written box)
-  // fits in CX +/- (faceHalfWidth - 6) on all 4 expressions.
+  assert.deepEqual(lineValidate(c), [{group: 'head', code: 'range', message: 'head.jaw=0 is outside 0.35..1'}]);
+  // (b) lineNormalize lifts the jaw to the low end, and every drawn mouth point (per-point, like the validator)
+  // fits in the face on all 4 expressions.
   const norm = lineNormalize(c);
   assert.equal(norm.head.jaw, LINE_RANGES['head.jaw'][0]);
-  assert.equal(norm.head.jaw, 0.25);
+  assert.equal(norm.head.jaw, 0.35);
   const face = flatten(faceSegs(norm.head));
   for (const e of LINE_EXPRS) {
     const mo = lineMouth(PRESETS[e]!.mouth, norm.mouth.w, CY + norm.mouth.y, 'mo');
-    const hw = faceHalfWidth(face, CY + norm.mouth.y);
-    assert.ok(mo.left >= CX - hw + 6 && mo.right <= CX + hw - 6, `${e}: [${mo.left}, ${mo.right}] vs CX +/- ${hw - 6}`);
+    assert.equal(mouthOutsideFace(face, mo), null, `${e}: ${JSON.stringify(mouthOutsideFace(face, mo))}`);
   }
 });
 
@@ -81,8 +80,12 @@ test('surprise draws a closed ink ellipse with an ink outline', () => {
 test('line fragments use only the three line colors and no opacity', () => {
   for (const [id, ch] of PEOPLE) for (const e of LINE_EXPRS) {
     const {fragment} = lineFragment(ch, e);
-    const colors = [...fragment.matchAll(/#[0-9a-f]{6}/gi)].map(m => (m[0] ?? '').toLowerCase());
-    for (const c of colors) assert.ok([LINE_INK, LINE_PAPER, LINE_GRAY].includes(c), `${id}/${e}: ${c}`);
+    const vals = [...fragment.matchAll(/(?:fill|stroke|stop-color)="([^"]+)"/g)].map(m => m[1] ?? '');
+    assert.ok(vals.length > 0, `${id}/${e}: no paint found`);
+    for (const v of vals) {
+      const low = v.toLowerCase();
+      assert.ok([LINE_INK, LINE_PAPER, LINE_GRAY].includes(low) || low === 'none' || /^url\(#.+\)$/.test(v), `${id}/${e}: ${v}`);
+    }
     assert.doesNotMatch(fragment, /opacity/, `${id}/${e}`);
   }
 });
@@ -109,16 +112,18 @@ test('the cheeks draw 6 slashes on smile and laugh, none on neutral and surprise
   assert.ok(tapers.length > 0);
 });
 
-test('layers read eyes, brow underlay, brow, nose, mouth, blush', () => {
+test('layers read brow underlay, eyes, brow, nose, mouth, blush', () => {
   const {fragment} = lineFragment(CHARACTERS.a, 'smile');
+  const unders = [...fragment.matchAll(/stroke-width="5\.5"/g)].map(m => m.index ?? -1);
   const iEye = fragment.indexOf('<clipPath id="el">');
-  const iUnder = fragment.indexOf(`stroke="${LINE_PAPER}"`);
-  const iBrow = fragment.indexOf(`fill="${LINE_INK}"`, iUnder);
+  const iBrow = fragment.indexOf('stroke-width="1.5"');
   const iNose = fragment.indexOf('stroke-width="3.2"');
   const iMouth = fragment.indexOf(`fill="${LINE_INK}"`, iNose);
   const iBlush = fragment.indexOf('l6 -10');
-  assert.ok(iEye >= 0 && iUnder > iEye && iBrow > iUnder && iNose > iBrow && iMouth > iNose && iBlush > iMouth,
-    `${iEye} ${iUnder} ${iBrow} ${iNose} ${iMouth} ${iBlush}`);
+  assert.equal(unders.length, 2);
+  const [u1, u2] = unders as [number, number];
+  assert.ok(u1 >= 0 && u2 > u1 && iEye > u2 && iBrow > iEye && iNose > iBrow && iMouth > iNose && iBlush > iMouth,
+    `${u1} ${u2} ${iEye} ${iBrow} ${iNose} ${iMouth} ${iBlush}`);
 });
 
 test("the laugh arcs stay in lines mode while the open eyes leave (ADR 0004 D6's line features)", () => {
